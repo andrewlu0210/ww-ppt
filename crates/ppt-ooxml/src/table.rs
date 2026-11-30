@@ -4,10 +4,10 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ppt_model::table::{Border, CellFill, StylePart, TableCell, TableFlags, TableRow, TableStyle};
-use ppt_model::{Anchor, Compound, Line, Table};
+use ppt_model::{Anchor, Compound, Line, Paint, Shadow, Table};
 use roxmltree::Node;
 
-use crate::style::{ColorCtx, LevelStyle, attr_bool, attr_i64, child, children, path};
+use crate::style::{ColorCtx, LevelStyle, attr_bool, attr_i64, child, children, outer_shadow_with, path};
 use crate::package::Rel;
 use crate::{FillSpecColor, Master, fill_spec, text_body};
 
@@ -36,6 +36,49 @@ fn border(ln: Node, ctx: &ColorCtx) -> Option<Border> {
     }
 }
 
+/// `a:lnRef`：佈景主題的第 idx 個線條樣式，`phClr` 換成參照的顏色。
+fn line_ref(r: Node, ctx: &ColorCtx) -> Option<Border> {
+    let idx = attr_i64(r, "idx").unwrap_or(0);
+    if idx <= 0 {
+        return Some(None);
+    }
+    let ph = ctx.color_in(r, None);
+    let Some(xml) = ctx.theme.line_styles.get(idx as usize - 1) else {
+        return ph.map(|c| Some(Line::new(c, ctx.theme.line_widths.get(idx as usize - 1).copied().unwrap_or(DEFAULT_BORDER))));
+    };
+    let doc = roxmltree::Document::parse(xml).ok()?;
+    let ln = doc.root_element().first_element_child()?;
+    if child(ln, "noFill").is_some() {
+        return Some(None);
+    }
+    let color = child(ln, "solidFill").and_then(|f| ctx.color_in(f, ph)).or(ph)?;
+    let compound = ln.attribute("cmpd").map_or(Compound::Single, Compound::parse);
+    Some(Some(Line { compound, ..Line::new(color, attr_i64(ln, "w").unwrap_or(9525)) }))
+}
+
+/// `a:tblBg` 的填色：直接寫的 solidFill/gradFill，或參照佈景主題的 `a:fillRef`。
+fn table_background(bg: Node, ctx: &ColorCtx) -> Option<Paint> {
+    if let Some(r) = child(bg, "fillRef") {
+        return crate::theme_fill(r, ctx);
+    }
+    if let Some(g) = child(bg, "gradFill") {
+        return crate::gradient(g, ctx, None).map(|g| Paint::Gradient(Arc::new(g)));
+    }
+    child(bg, "solidFill").and_then(|f| ctx.color_in(f, None)).map(Paint::Solid)
+}
+
+/// `a:tblBg` 的陰影：直接寫的 `a:effectLst`，或參照佈景主題的 `a:effectRef`。
+fn table_shadow(bg: Node, ctx: &ColorCtx) -> Option<Shadow> {
+    if let Some(r) = child(bg, "effectRef") {
+        let idx = attr_i64(r, "idx").unwrap_or(0);
+        let xml = ctx.theme.effect_styles.get((idx as usize).checked_sub(1)?)?;
+        let doc = roxmltree::Document::parse(xml).ok()?;
+        let s = path(doc.root_element().first_element_child()?, &["effectLst", "outerShdw"])?;
+        return outer_shadow_with(s, ctx, ctx.color_in(r, None));
+    }
+    path(bg, &["effectLst", "outerShdw"]).and_then(|s| outer_shadow_with(s, ctx, None))
+}
+
 fn cell_fill(n: Node, ctx: &ColorCtx) -> Option<CellFill> {
     match fill_spec(n, ctx).color() {
         FillSpecColor::Solid(c) => Some(CellFill::Solid(c)),
@@ -57,7 +100,13 @@ fn style_part(n: Option<Node>, ctx: &ColorCtx) -> StylePart {
     if let Some(tc) = child(n, "tcStyle") {
         part.fill = child(tc, "fill").and_then(|f| cell_fill(f, ctx));
         if let Some(bdr) = child(tc, "tcBdr") {
-            let edge = |name: &str| child(bdr, name).and_then(|e| child(e, "ln")).and_then(|ln| border(ln, ctx));
+            let edge = |name: &str| {
+                let e = child(bdr, name)?;
+                match child(e, "ln") {
+                    Some(ln) => border(ln, ctx),
+                    None => child(e, "lnRef").and_then(|r| line_ref(r, ctx)),
+                }
+            };
             part.left = edge("left");
             part.right = edge("right");
             part.top = edge("top");
@@ -87,7 +136,8 @@ fn fill(spec: &str) -> String {
     if spec == "none" { "<a:noFill/>".into() } else { format!("<a:solidFill>{}</a:solidFill>", clr(spec)) }
 }
 
-/// 框線 `(邊, 寬度 EMU, 顏色)`；寬度 0 表示明確無框線，顏色前加 "dbl " 表示雙線。
+/// 框線 `(邊, 寬度 EMU, 顏色)`；寬度 0 表示明確無框線，負數 -n 表示參照佈景主題第 n 個線條樣式
+/// （`a:lnRef idx="n"`），顏色前加 "dbl " 表示雙線。
 type Edge<'a> = (&'a str, i64, &'a str);
 
 fn tc_bdr(edges: &[Edge]) -> String {
@@ -96,6 +146,8 @@ fn tc_bdr(edges: &[Edge]) -> String {
         .map(|&(edge, w, spec)| {
             let ln = if w == 0 {
                 "<a:ln><a:noFill/></a:ln>".to_string()
+            } else if w < 0 {
+                format!(r#"<a:lnRef idx="{}">{}</a:lnRef>"#, -w, clr(spec))
             } else {
                 let (cmpd, spec) = spec.strip_prefix("dbl ").map(|s| ("dbl", s)).unwrap_or(("sng", spec));
                 format!(r#"<a:ln w="{w}" cmpd="{cmpd}">{}</a:ln>"#, fill(spec))
@@ -116,6 +168,12 @@ fn part(tag: &str, bold: bool, text: Option<&str>, edges: &[Edge], cell_fill: Op
     };
     let f = cell_fill.map(|s| format!("<a:fill>{}</a:fill>", fill(s))).unwrap_or_default();
     format!("<a:{tag}>{tx}<a:tcStyle>{}{f}</a:tcStyle></a:{tag}>", tc_bdr(edges))
+}
+
+/// `a:tblBg`：參照佈景主題第 `fill` 個填滿樣式，`effect` 不為 0 時加上效果樣式（陰影）。
+fn tbl_bg(fill: u32, effect: u32, c: &str) -> String {
+    let effect = if effect == 0 { String::new() } else { format!(r#"<a:effectRef idx="{effect}">{}</a:effectRef>"#, clr(c)) };
+    format!(r#"<a:tblBg><a:fillRef idx="{fill}">{}</a:fillRef>{effect}</a:tblBg>"#, clr(c))
 }
 
 const ALL_EDGES: [&str; 6] = ["left", "right", "top", "bottom", "insideH", "insideV"];
@@ -203,6 +261,35 @@ fn family_parts(family: &str, c: &str, c2: &str) -> Vec<String> {
             part("lastRow", true, None, &[("top", 50_800, "dbl dk1")], Some(&t("tint=20000"))),
             part("firstRow", true, Some("lt1"), &[], Some(c2)),
         ],
+        // 佈景主題樣式：背景是佈景主題的漸層，框線取佈景主題的線條樣式（idx 1 細線、2 為 2pt、3 為 3pt）
+        "Themed Style 1" => vec![
+            tbl_bg(2, 1, c),
+            part("wholeTbl", false, Some("dk1"), &edges(&ALL_EDGES, -1, c), Some("none")),
+            part("band1H", false, None, &[], Some(&t("alpha=40000"))),
+            part("band1V", false, None, &[], Some(&t("alpha=40000"))),
+            part("lastCol", true, None, &[("left", -2, c)], None),
+            part("firstCol", true, None, &[("right", -2, c)], None),
+            // 標題列與合計列裡沒有直線
+            part("lastRow", true, None, &[("top", -2, c), ("bottom", -2, c), ("insideV", 0, "")], Some("none")),
+            part("firstRow", true, Some("lt1"), &[("bottom", -2, "lt1"), ("insideV", 0, "")], Some(c)),
+        ],
+        "Themed Style 2" => {
+            let line = t("tint=50000");
+            vec![
+                tbl_bg(3, 3, c),
+                part("wholeTbl", false, Some("lt1"), &[("left", -1, &line), ("right", -1, &line), ("top", -1, &line), ("bottom", -1, &line), ("insideH", 0, ""), ("insideV", 0, "")], Some("none")),
+                part("band1H", false, None, &[], Some("lt1 alpha=20000")),
+                part("band1V", false, None, &[], Some("lt1 alpha=20000")),
+                part("lastCol", true, None, &[("left", -2, "lt1")], None),
+                part("firstCol", true, None, &[("right", -2, "lt1")], None),
+                part("lastRow", true, None, &[("top", -2, "lt1"), ("insideV", 0, "")], Some("none")),
+                part("firstRow", true, None, &[("bottom", -3, "lt1")], Some("none")),
+                // 白線框住中間的儲存格：右上、左下、右下的角落不畫橫線（PowerPoint 實測）
+                part("seCell", false, None, &[("top", 0, "")], None),
+                part("swCell", false, None, &[("top", 0, "")], None),
+                part("neCell", false, None, &[("bottom", 0, "")], None),
+            ]
+        }
         _ => Vec::new(),
     }
 }
@@ -210,8 +297,26 @@ fn family_parts(family: &str, c: &str, c2: &str) -> Vec<String> {
 /// 一個版本：(id, 輔色名稱, 主色, 第二色)。
 type Variant = (&'static str, &'static str, &'static str, &'static str);
 
-/// 各系列與其版本。
-const FAMILIES: [(&str, [Variant; 7]); 7] = [
+/// 各系列與其版本。佈景主題樣式 1、2 的無輔色版就是「No Style, No Grid / Table Grid」，另外定義。
+const FAMILIES: [(&str, [Variant; 7]); 9] = [
+    ("Themed Style 1", [
+        ("{3C2FFA5D-87B4-456A-9821-1D502468CF0F}", "Accent 1", "accent1", ""),
+        ("{284E427A-3D55-4303-BF80-6455036E1DE7}", "Accent 2", "accent2", ""),
+        ("{69C7853C-536D-4A76-A0AE-DD22124D55A5}", "Accent 3", "accent3", ""),
+        ("{775DCB02-9BB8-47FD-8907-85C794F793BA}", "Accent 4", "accent4", ""),
+        ("{35758FB7-9AC5-4552-8A53-C91805E547FA}", "Accent 5", "accent5", ""),
+        ("{08FB837D-C827-4EFA-A057-4D05807E0F7C}", "Accent 6", "accent6", ""),
+        ("", "", "", ""),
+    ]),
+    ("Themed Style 2", [
+        ("{D113A9D2-9D6B-4929-AA2D-F23B5EE8CBE7}", "Accent 1", "accent1", ""),
+        ("{18603FDC-E32A-4AB5-989C-0864C3EAD2B8}", "Accent 2", "accent2", ""),
+        ("{306799F8-075E-4A3A-A7F6-7FBC6576F1A4}", "Accent 3", "accent3", ""),
+        ("{E269D01E-BC32-4049-B463-5C60D7B0CCD2}", "Accent 4", "accent4", ""),
+        ("{327F97BB-C833-4FB7-BDE5-3F7075034690}", "Accent 5", "accent5", ""),
+        ("{638B1855-1B75-4FBE-930C-398BA8C253C6}", "Accent 6", "accent6", ""),
+        ("", "", "", ""),
+    ]),
     ("Light Style 1", [
         ("{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}", "", "tx1", ""),
         ("{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}", "Accent 1", "accent1", ""),
@@ -377,6 +482,8 @@ fn parse_style(n: Node, id: &str, ctx: &ColorCtx) -> TableStyle {
         ne_cell: part("neCell"),
         sw_cell: part("swCell"),
         se_cell: part("seCell"),
+        background: child(n, "tblBg").and_then(|b| table_background(b, ctx)),
+        shadow: child(n, "tblBg").and_then(|b| table_shadow(b, ctx)),
     }
 }
 
@@ -483,6 +590,29 @@ mod tests {
     }
 
     #[test]
+    fn themed_styles_use_the_theme() {
+        // 佈景主題樣式 2：背景是佈景主題第 3 個填滿（漸層），陰影來自第 3 個效果，框線取第 1 個線條樣式
+        let theme = crate::style::Theme::parse(
+            r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements>
+              <a:clrScheme name="t"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent1><a:srgbClr val="4F81BD"/></a:accent1></a:clrScheme>
+              <a:fmtScheme name="f">
+                <a:fillStyleLst><a:solidFill><a:schemeClr val="phClr"/></a:solidFill><a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+                  <a:gradFill><a:gsLst><a:gs pos="0"><a:schemeClr val="phClr"/></a:gs><a:gs pos="100000"><a:schemeClr val="phClr"><a:tint val="50000"/></a:schemeClr></a:gs></a:gsLst><a:lin ang="16200000" scaled="0"/></a:gradFill></a:fillStyleLst>
+                <a:lnStyleLst><a:ln w="9525"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="25400"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln><a:ln w="38100"><a:solidFill><a:schemeClr val="phClr"/></a:solidFill></a:ln></a:lnStyleLst>
+                <a:effectStyleLst><a:effectStyle><a:effectLst/></a:effectStyle><a:effectStyle><a:effectLst/></a:effectStyle>
+                  <a:effectStyle><a:effectLst><a:outerShdw blurRad="40000" dist="23000" dir="5400000"><a:srgbClr val="000000"><a:alpha val="35000"/></a:srgbClr></a:outerShdw></a:effectLst></a:effectStyle></a:effectStyleLst>
+              </a:fmtScheme></a:themeElements></a:theme>"#,
+        );
+        let ctx = ColorCtx { theme, clr_map: Default::default() };
+        let s = table_style(None, "{D113A9D2-9D6B-4929-AA2D-F23B5EE8CBE7}", &ctx).expect("Themed Style 2 - Accent 1");
+        assert!(matches!(&s.background, Some(Paint::Gradient(g)) if g.stops.len() == 2), "{:?}", s.background);
+        assert_eq!(s.shadow.map(|sh| (sh.blur, sh.dist)), Some((40_000, 23_000)));
+        assert_eq!(s.whole.left.flatten().map(|l| l.width), Some(9_525), "outer border from lnRef idx 1");
+        assert_eq!(s.whole.inside_h, Some(None), "no inner grid");
+        assert_eq!(s.first_row.bottom.flatten().map(|l| (l.width, l.color)), Some((38_100, Color::WHITE)));
+    }
+
+    #[test]
     fn dark_style_2_pairs_its_accents() {
         let s = table_style(None, "{0660B408-B3CF-4A94-85FC-2B1E0A45F4A2}", &ctx()).expect("Dark Style 2 - Accent 1/Accent 2");
         assert_eq!(s.name, "Dark Style 2 - Accent 1/Accent 2");
@@ -495,8 +625,8 @@ mod tests {
         let ids: Vec<&str> = builtin_styles().into_iter().map(|(id, _, _)| id).collect();
         assert!(ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}"));
         assert!(!ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}"));
-        // 微軟清單裡的 74 種，除了佈景主題樣式 1、2 的 12 種輔色版都有
-        assert_eq!(ids.len(), 62);
+        // 微軟清單裡的 74 種內建樣式都有
+        assert_eq!(ids.len(), 74);
         for id in ["{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}", "{69CF1AB2-1976-4502-BF36-3FF5EA218861}", "{46F890A9-2807-4EBB-B81D-B2AA78EC7F39}"] {
             assert!(ids.contains(&id), "{id}");
         }

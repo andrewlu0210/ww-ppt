@@ -510,6 +510,19 @@ pub fn draw_table(scene: &mut dyn Canvas, engine: &mut TextEngine, table: &Table
     let heights = engine.table_row_heights(table);
     let cells: Vec<(usize, usize, Xfrm)> = table.visible_cells().into_iter().map(|(r, c)| (r, c, table.cell_frame(&heights, xf, r, c))).collect();
     let looks: Vec<CellLook> = cells.iter().map(|&(r, c, _)| table.look(r, c)).collect();
+    // 表格樣式的背景（佈景主題樣式用漸層）與它的陰影，畫在所有儲存格下面
+    if let Some(style) = table.style.as_deref() {
+        let (w, h) = (table.cols.iter().sum::<i64>() as f64, heights.iter().sum::<i64>() as f64);
+        let at = view * Affine::translate((xf.x as f64, xf.y as f64));
+        if let Some(shadow) = &style.shadow {
+            let (sin, cos) = shadow.dir.to_radians().sin_cos();
+            let offset = Affine::translate((cos * shadow.dist as f64, sin * shadow.dist as f64));
+            scene.draw_blurred_rounded_rect(at * offset, Rect::new(0.0, 0.0, w, h), color(shadow.color), 0.0, shadow.blur as f64 / 2.0);
+        }
+        if let Some(bg) = &style.background {
+            fill_paint(scene, at, bg, w, h, &Rect::new(0.0, 0.0, w, h));
+        }
+    }
     for ((_, _, cx), look) in cells.iter().zip(&looks) {
         if let Some(fill) = look.fill {
             let rect = Rect::new(cx.x as f64, cx.y as f64, (cx.x + cx.w) as f64, (cx.y + cx.h) as f64);

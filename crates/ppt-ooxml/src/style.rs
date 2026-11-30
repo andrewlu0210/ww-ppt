@@ -43,6 +43,10 @@ pub struct Theme {
     pub fill_styles: Vec<String>,
     /// `a:bgFillStyleLst` entries, referenced by `a:bgRef@idx` 1001...
     pub bg_fill_styles: Vec<String>,
+    /// `a:lnStyleLst` 的完整定義（同 `fill_styles` 的包法），給 `a:lnRef` 取顏色與寬度。
+    pub line_styles: Vec<String>,
+    /// `a:effectStyleLst` 的定義，給 `a:effectRef` 取陰影。
+    pub effect_styles: Vec<String>,
 }
 
 impl Theme {
@@ -70,6 +74,8 @@ impl Theme {
         };
         theme.fill_styles = styles("fillStyleLst");
         theme.bg_fill_styles = styles("bgFillStyleLst");
+        theme.line_styles = styles("lnStyleLst");
+        theme.effect_styles = styles("effectStyleLst");
         if let Some(fonts) = path(elements, &["themeElements", "fontScheme"]) {
             let read = |name: &str| {
                 let Some(f) = child(fonts, name) else { return (String::new(), String::new()) };
@@ -268,8 +274,13 @@ fn text_outline(ln: Node, ctx: &ColorCtx) -> Option<Option<TextOutline>> {
 
 /// `a:outerShdw` as a [`Shadow`] (shapes and text share it).
 pub(crate) fn outer_shadow(s: Node, ctx: &ColorCtx) -> Option<Shadow> {
+    outer_shadow_with(s, ctx, None)
+}
+
+/// 同 [`outer_shadow`]，`ph` 填入 `phClr`（佈景主題效果樣式用）。
+pub(crate) fn outer_shadow_with(s: Node, ctx: &ColorCtx, ph: Option<Color>) -> Option<Shadow> {
     Some(Shadow {
-        color: ctx.color_in(s, None)?,
+        color: ctx.color_in(s, ph)?,
         blur: attr_i64(s, "blurRad").unwrap_or(0),
         dist: attr_i64(s, "dist").unwrap_or(0),
         dir: attr_f64(s, "dir").unwrap_or(0.0) / 60_000.0,

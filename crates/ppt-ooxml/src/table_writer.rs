@@ -214,6 +214,14 @@ pub(crate) fn style_xml(s: &TableStyle) -> String {
         ("neCell", &s.ne_cell),
         ("nwCell", &s.nw_cell),
     ];
-    let body: String = parts.iter().map(|(t, p)| style_part_xml(t, p)).collect();
+    // 表格背景（佈景主題樣式）：已解析的填色與陰影，放在所有部位之前
+    let bg = if s.background.is_some() || s.shadow.is_some() {
+        let fill = s.background.as_ref().map(|p| crate::writer::fill_xml(Some(p))).unwrap_or_default();
+        let effect = s.shadow.as_ref().map(|sh| format!("<a:effectLst>{}</a:effectLst>", crate::writer::shadow_xml(sh))).unwrap_or_default();
+        format!("<a:tblBg>{fill}{effect}</a:tblBg>")
+    } else {
+        String::new()
+    };
+    let body: String = bg + &parts.iter().map(|(t, p)| style_part_xml(t, p)).collect::<String>();
     format!(r#"<a:tblStyle styleId="{}" styleName="{}">{body}</a:tblStyle>"#, esc(&s.id), esc(&s.name))
 }

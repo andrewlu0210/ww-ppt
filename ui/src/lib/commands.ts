@@ -167,6 +167,8 @@ export interface TableStyleInfo {
   id: string;
   name: string;
   cells: [string, string, boolean, string, string, string, string][];
+  /** 表格背景（佈景主題樣式的漸層）：角度（度，順時針）與 `[位置 0–1, 顏色]` 色標。 */
+  background?: { angle: number; stops: [number, string][] };
 }
 
 /** 表格樣式選項（`status().tableFlags`）。 */

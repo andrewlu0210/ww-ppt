@@ -101,9 +101,23 @@ function Edge({ spec, x1, y1, x2, y2 }: { spec: string; x1: number; y1: number; 
 
 /** 依目前的表格樣式選項畫出的小表格，每格一條短線代表文字。 */
 function StylePreview({ s }: { s: TableStyleInfo }) {
+  // SVG 的 url(#id) 不能有大括號，只留英數字
+  const gid = `ts-bg-${s.id.replace(/[^A-Za-z0-9]/g, "")}`;
   return (
     <svg className="ts-preview" viewBox={`-1 -1 ${N * CW + 2} ${N * CH + 2}`} aria-hidden="true">
       <rect x={-1} y={-1} width={N * CW + 2} height={N * CH + 2} fill="#fff" />
+      {s.background && (
+        <>
+          <defs>
+            <linearGradient id={gid} gradientTransform={`rotate(${s.background.angle} 0.5 0.5)`}>
+              {s.background.stops.map(([pos, color], i) => (
+                <stop key={i} offset={pos} stopColor={color} />
+              ))}
+            </linearGradient>
+          </defs>
+          <rect x={0} y={0} width={N * CW} height={N * CH} fill={`url(#${gid})`} />
+        </>
+      )}
       {s.cells.map(([fill, text, bold], i) => {
         const x = (i % N) * CW;
         const y = Math.floor(i / N) * CH;

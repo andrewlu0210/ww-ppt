@@ -99,6 +99,10 @@ pub struct TableStyle {
     pub ne_cell: StylePart,
     pub sw_cell: StylePart,
     pub se_cell: StylePart,
+    /// 表格背景（`a:tblBg`）：鋪在整個表格下面、儲存格填色之下，可以是漸層。
+    pub background: Option<crate::Paint>,
+    /// 表格背景的陰影（`a:tblBg` 的效果）。
+    pub shadow: Option<crate::Shadow>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

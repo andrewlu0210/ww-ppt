@@ -685,7 +685,7 @@ fn shape_unchanged(shape: &Shape, src: &ShapeSource) -> bool {
     shape.xfrm == p.xfrm && shape.fill == p.fill && shape.line == p.line && shape.text == p.text && shape.kind == p.kind && shape.group == p.group && shape.placeholder == p.placeholder && shape.geometry == p.geometry && shape.shadow == p.shadow && shape.name == p.name && shape.access == p.access
 }
 
-fn shadow_xml(s: &ppt_model::Shadow) -> String {
+pub(crate) fn shadow_xml(s: &ppt_model::Shadow) -> String {
     format!(r#"<a:outerShdw blurRad="{}" dist="{}" dir="{}" algn="ctr" rotWithShape="0">{}</a:outerShdw>"#, s.blur.max(0), s.dist.max(0), (s.dir.rem_euclid(360.0) * 60_000.0).round() as i64, color_xml(s.color))
 }
 

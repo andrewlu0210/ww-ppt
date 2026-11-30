@@ -1002,7 +1002,7 @@ enum FillSpecColor {
 }
 
 /// The theme fill a `a:fillRef` points at, colored with the reference's color (`phClr`).
-fn theme_fill(r: Node, ctx: &ColorCtx) -> Option<Paint> {
+pub(crate) fn theme_fill(r: Node, ctx: &ColorCtx) -> Option<Paint> {
     let idx = attr_i64(r, "idx").unwrap_or(0);
     let ph = ctx.color_in(r, None);
     // 0 means no fill; 1001+ are background styles, which shapes rarely use: treat as solid.
@@ -1022,7 +1022,7 @@ fn theme_fill(r: Node, ctx: &ColorCtx) -> Option<Paint> {
 }
 
 /// `a:gradFill`. Stops are sorted; positions are fractions. `ph` fills in `phClr`.
-fn gradient(g: Node, ctx: &ColorCtx, ph: Option<Color>) -> Option<Gradient> {
+pub(crate) fn gradient(g: Node, ctx: &ColorCtx, ph: Option<Color>) -> Option<Gradient> {
     let mut stops: Vec<(f32, Color)> = path(g, &["gsLst"])
         .map(|l| {
             children(l, "gs")

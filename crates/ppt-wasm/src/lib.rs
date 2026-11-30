@@ -2511,6 +2511,7 @@ impl App {
     /// 表格樣式圖庫：`{id, name, cells}`。`cells` 是依 `flags`（`{firstRow, bandRow, …}`，
     /// 同 `status().tableFlags`）套用樣式後的 5×5 預覽，逐列排列；每格是
     /// `[填色, 文字顏色, 粗體, 左, 上, 右, 下]`，框線寫成 `"顏色 寬度pt 線型"`，沒有則是空字串。
+    /// 有表格背景（佈景主題樣式）時另有 `background: {angle, stops}`。
     #[wasm_bindgen(js_name = tableStyles)]
     pub fn table_styles(&self, flags: JsValue) -> Array {
         use ppt_model::table::{TableCell, TableFlags, TableRow};
@@ -2551,6 +2552,18 @@ impl App {
                 let _ = Reflect::set(&o, &"id".into(), &s.id.clone().into());
                 let _ = Reflect::set(&o, &"name".into(), &s.name.clone().into());
                 let _ = Reflect::set(&o, &"cells".into(), &cells.into());
+                // 表格背景：`{angle, stops: [[位置, 顏色], …]}`（單色時只有一個色標）
+                if let Some(bg) = &s.background {
+                    let (angle, stops) = match bg {
+                        Paint::Solid(c) => (0.0, vec![(0.0, *c)]),
+                        Paint::Gradient(g) => (if let GradientKind::Linear { angle, .. } = g.kind { angle } else { 90.0 }, g.stops.clone()),
+                    };
+                    let arr: Array = stops.iter().map(|(p, c)| JsValue::from(Array::of2(&(*p as f64).into(), &css(*c).into()))).collect();
+                    let b = Object::new();
+                    let _ = Reflect::set(&b, &"angle".into(), &angle.into());
+                    let _ = Reflect::set(&b, &"stops".into(), &arr.into());
+                    let _ = Reflect::set(&o, &"background".into(), &b.into());
+                }
                 JsValue::from(o)
             })
             .collect()
