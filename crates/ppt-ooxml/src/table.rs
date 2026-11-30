@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ppt_model::table::{Border, CellFill, StylePart, TableCell, TableFlags, TableRow, TableStyle};
-use ppt_model::{Anchor, Line, Table};
+use ppt_model::{Anchor, Compound, Line, Table};
 use roxmltree::Node;
 
 use crate::style::{ColorCtx, LevelStyle, attr_bool, attr_i64, child, children, path};
@@ -27,7 +27,10 @@ const DEFAULT_BORDER: i64 = 12_700;
 /// A border element (`a:lnL`, `a:left/a:ln`, ...): `Some(None)` when explicitly empty.
 fn border(ln: Node, ctx: &ColorCtx) -> Option<Border> {
     match fill_spec(ln, ctx).color() {
-        FillSpecColor::Solid(color) => Some(Some(Line::new(color, attr_i64(ln, "w").unwrap_or(DEFAULT_BORDER)))),
+        FillSpecColor::Solid(color) => {
+            let compound = ln.attribute("cmpd").map_or(Compound::Single, Compound::parse);
+            Some(Some(Line { compound, ..Line::new(color, attr_i64(ln, "w").unwrap_or(DEFAULT_BORDER)) }))
+        }
         FillSpecColor::None => Some(None),
         FillSpecColor::Unset => None,
     }
@@ -465,6 +468,7 @@ mod tests {
         }
         assert_eq!(width(s.first_row.bottom), Some((25_400, green)));
         assert_eq!(s.first_row.bold, Some(true));
+        assert_eq!(s.last_row.top.flatten().map(|l| (l.width, l.compound)), Some((50_800, Compound::Double)), "total row has a double line");
         assert!(matches!(s.band1_h.fill, Some(CellFill::Solid(c)) if c.a < 255), "bands are translucent");
     }
 

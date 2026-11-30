@@ -172,6 +172,11 @@ pub(crate) fn fill_xml(fill: Option<&Paint>) -> String {
     }
 }
 
+/// `cmpd` 屬性；單線（預設值）不寫。
+pub(crate) fn cmpd_attr(c: ppt_model::Compound) -> String {
+    if c == ppt_model::Compound::Single { String::new() } else { format!(r#" cmpd="{}""#, c.name()) }
+}
+
 fn line_xml(line: Option<Line>) -> String {
     let Some(l) = line else { return "<a:ln><a:noFill/></a:ln>".to_string() };
     let dash = if l.dash == Dash::Solid { String::new() } else { format!(r#"<a:prstDash val="{}"/>"#, l.dash.name()) };
@@ -182,7 +187,7 @@ fn line_xml(line: Option<Line>) -> String {
         let size = |v: u8| ["sm", "med", "lg"][v.min(2) as usize];
         format!(r#"<a:{tag} type="{}" w="{}" len="{}"/>"#, e.kind.name(), size(e.width), size(e.length))
     };
-    format!(r#"<a:ln w="{}"><a:solidFill>{}</a:solidFill>{dash}{}{}</a:ln>"#, l.width, color_xml(l.color), end("headEnd", l.head), end("tailEnd", l.tail))
+    format!(r#"<a:ln w="{}"{}><a:solidFill>{}</a:solidFill>{dash}{}{}</a:ln>"#, l.width, cmpd_attr(l.compound), color_xml(l.color), end("headEnd", l.head), end("tailEnd", l.tail))
 }
 
 pub(crate) fn geometry_xml(g: &Geometry) -> String {

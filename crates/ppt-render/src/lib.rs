@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use parley::{Layout, PositionedLayoutItem};
 use ppt_geometry::{Shade, TextFrame, outlines, shape_affine, text_affine, text_width_pt};
-use ppt_model::table::CellLook;
+use ppt_model::table::{BOTTOM, CellLook, LEFT, RIGHT, TOP};
 use ppt_model::{Background, Color, Gradient, GradientKind, Paint, Presentation, Shape, ShapeId, ShapeKind, Slide, Table, TextBody, Xfrm};
 use ppt_text::{BodyLayout, TextEngine};
 use vello::Scene;
@@ -19,6 +19,7 @@ use vello::peniko::{Blob, Color as PColor, ColorStop, Fill, Gradient as PGradien
 mod anim;
 mod canvas;
 mod chart;
+mod compound;
 pub use canvas::{Canvas, CanvasExt, GlyphRun, Mark};
 pub use anim::{draw_slide_animated, reveal_mask};
 mod transition;
@@ -83,8 +84,7 @@ pub fn stroke_line(scene: &mut dyn Canvas, tf: Affine, line: &ppt_model::Line, p
     if !pattern.is_empty() {
         stroke = stroke.with_dashes(0.0, pattern.iter().map(|d| d * width));
     }
-    let brush = color(line.color);
-    scene.stroke(&stroke, tf, brush, None, path);
+    stroke_compound(scene, tf, line, &stroke, path);
     let open = !matches!(path.elements().last(), Some(PathEl::ClosePath));
     if !open {
         return;
@@ -93,6 +93,21 @@ pub fn stroke_line(scene: &mut dyn Canvas, tf: Affine, line: &ppt_model::Line, p
     if let (Some(first), Some(last)) = (segments.first(), segments.last()) {
         draw_line_end(scene, tf, line, line.head, first.start(), first.eval(0.05));
         draw_line_end(scene, tf, line, line.tail, last.end(), last.eval(0.95));
+    }
+}
+
+/// 依 `line.compound` 描邊：單線直接畫；多線時每條線把路徑平移到自己的位置、用自己的寬度畫。
+/// `stroke` 帶著原本的端點、轉角與虛線設定（虛線長度仍以整條線寬計算）。
+fn stroke_compound(scene: &mut dyn Canvas, tf: Affine, line: &ppt_model::Line, stroke: &Stroke, path: &BezPath) {
+    let brush = color(line.color);
+    if line.compound == ppt_model::Compound::Single {
+        scene.stroke(stroke, tf, brush, None, path);
+        return;
+    }
+    let width = stroke.width;
+    for &(a, b) in line.compound.bands() {
+        let band = Stroke { width: (b - a) * width, ..stroke.clone() };
+        scene.stroke(&band, tf, brush, None, &compound::offset_path(path, (a + b) / 2.0 * width));
     }
 }
 
@@ -507,7 +522,12 @@ pub fn draw_table(scene: &mut dyn Canvas, engine: &mut TextEngine, table: &Table
             draw_body(scene, engine, body, &TextFrame::plain(*cx), view);
         }
     }
-    for ((_, _, cx), look) in cells.iter().zip(&looks) {
+    // 相鄰兩格共用一條邊：只畫比較重的那條（較寬，同寬時多線優先），一樣重時由右方/下方的格子畫，
+    // 否則像合計列上緣的雙線，空隙會被上一列的單線填滿。
+    let look_at: HashMap<(usize, usize), &CellLook> = cells.iter().zip(&looks).map(|(&(r, c, _), l)| ((r, c), l)).collect();
+    let weight = |l: &ppt_model::Line| (l.width, l.compound != ppt_model::Compound::Single);
+    let (rows, cols) = (table.rows.len(), table.cols.len());
+    for (&(r, c, ref cx), look) in cells.iter().zip(&looks) {
         let (x0, y0, x1, y1) = (cx.x as f64, cx.y as f64, (cx.x + cx.w) as f64, (cx.y + cx.h) as f64);
         let edges = [
             Line::new((x0, y0), (x0, y1)),
@@ -515,9 +535,24 @@ pub fn draw_table(scene: &mut dyn Canvas, engine: &mut TextEngine, table: &Table
             Line::new((x1, y0), (x1, y1)),
             Line::new((x0, y1), (x1, y1)),
         ];
-        for (edge, border) in edges.iter().zip(look.borders) {
+        let cell = &table.rows[r].cells[c];
+        let (last_r, last_c) = (r + cell.row_span.max(1) as usize - 1, c + cell.grid_span.max(1) as usize - 1);
+        // 各邊的鄰格與它對面的那一邊（LEFT, TOP, RIGHT, BOTTOM）
+        let neighbors = [
+            (c > 0).then(|| (table.anchor_of(r, c - 1), RIGHT)),
+            (r > 0).then(|| (table.anchor_of(r - 1, c), BOTTOM)),
+            (last_c + 1 < cols).then(|| (table.anchor_of(r, last_c + 1), LEFT)),
+            (last_r + 1 < rows).then(|| (table.anchor_of(last_r + 1, c), TOP)),
+        ];
+        for (i, (edge, border)) in edges.iter().zip(look.borders).enumerate() {
+            let theirs = neighbors[i].and_then(|(at, side)| look_at.get(&at).and_then(|l| l.borders[side]));
+            if let (Some(mine), Some(theirs)) = (border, theirs)
+                && (weight(&theirs) > weight(&mine) || (weight(&theirs) == weight(&mine) && (i == RIGHT || i == BOTTOM)))
+            {
+                continue;
+            }
             if let Some(line) = border.filter(|l| l.width > 0) {
-                scene.stroke(&Stroke::new(line.width as f64), view, color(line.color), None, edge);
+                stroke_compound(scene, view, &line, &Stroke::new(line.width as f64), &edge.to_path(0.1));
             }
         }
     }

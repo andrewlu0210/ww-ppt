@@ -30,7 +30,7 @@ use std::sync::Arc;
 
 use package::{Package, REL_NS, Rel};
 use ppt_model::{
-    Access, Background, Color, ContainerSource, Crop, CustomPath, Dash, EndKind, Gradient, GradientKind, LineEnd, Link, Paint, Emu, Geometry, Layout as ModelLayout, Line, ParaDefaults, Paragraph, ParsedShape,
+    Access, Background, Color, Compound, ContainerSource, Crop, CustomPath, Dash, EndKind, Gradient, GradientKind, LineEnd, Link, Paint, Emu, Geometry, Layout as ModelLayout, Line, ParaDefaults, Paragraph, ParsedShape,
     PathCmd, Placeholder, Presentation, Run, RunStyle, Shape, ShapeKind, ShapeSource, Slide, SlideSource, TextBody, Xfrm,
 };
 use ppt_model::table::TableStyle;
@@ -1089,6 +1089,7 @@ fn parse_line(ln: Option<Node>, ln_ref: Option<Node>, ctx: &ColorCtx) -> Option<
         color,
         width,
         dash: ln_child("prstDash").and_then(|d| d.attribute("val")).map_or(Dash::Solid, Dash::parse),
+        compound: ln.and_then(|l| l.attribute("cmpd")).map_or(Compound::Single, Compound::parse),
         head: end("headEnd"),
         tail: end("tailEnd"),
     })

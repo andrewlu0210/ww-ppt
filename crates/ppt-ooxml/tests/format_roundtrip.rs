@@ -1,10 +1,10 @@
-//! A shape's edited fill and outline (gradient with a clear stop, line opacity, dash, arrowheads)
+//! A shape's edited fill and outline (gradient with a clear stop, line opacity, dash, compound, arrowheads)
 //! survive saving and loading, both when the shape is patched in its slide and when it is new.
 #![allow(clippy::unwrap_used)] // test and tool code: a failure should stop with a backtrace
 
 use std::sync::Arc;
 
-use ppt_model::{Color, Dash, EndKind, Geometry, Gradient, GradientKind, Line, LineEnd, Paint, Shadow, Shape, ShapeKind, Xfrm};
+use ppt_model::{Color, Compound, Dash, EndKind, Geometry, Gradient, GradientKind, Line, LineEnd, Paint, Shadow, Shape, ShapeKind, Xfrm};
 
 fn deck() -> ppt_model::Presentation {
     ppt_ooxml::parse_pptx(&std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../samples/m0-demo.pptx")).unwrap()).unwrap()
@@ -15,7 +15,7 @@ fn gradient() -> Gradient {
 }
 
 fn styled_line() -> Line {
-    Line { color: Color { r: 10, g: 20, b: 30, a: 100 }, width: 38_100, dash: Dash::SysDash, head: LineEnd { kind: EndKind::Oval, width: 0, length: 2 }, tail: LineEnd { kind: EndKind::Triangle, width: 2, length: 1 } }
+    Line { color: Color { r: 10, g: 20, b: 30, a: 100 }, width: 38_100, dash: Dash::SysDash, compound: Compound::ThickThin, head: LineEnd { kind: EndKind::Oval, width: 0, length: 2 }, tail: LineEnd { kind: EndKind::Triangle, width: 2, length: 1 } }
 }
 
 fn shadow() -> Shadow {
@@ -56,7 +56,7 @@ fn edited_fill_and_outline_round_trip() {
         _ => a == b,
     };
     let same_line = |a: &Option<Line>, b: &Option<Line>| match (a, b) {
-        (Some(x), Some(y)) => x.color.a.abs_diff(y.color.a) <= 1 && (x.color.r, x.color.g, x.color.b, x.width, x.dash, x.head, x.tail) == (y.color.r, y.color.g, y.color.b, y.width, y.dash, y.head, y.tail),
+        (Some(x), Some(y)) => x.color.a.abs_diff(y.color.a) <= 1 && (x.color.r, x.color.g, x.color.b, x.width, x.dash, x.compound, x.head, x.tail) == (y.color.r, y.color.g, y.color.b, y.width, y.dash, y.compound, y.head, y.tail),
         _ => a == b,
     };
     for name in [existing.as_str(), "fresh", "arrow"] {

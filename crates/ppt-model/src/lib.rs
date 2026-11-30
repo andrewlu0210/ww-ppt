@@ -197,6 +197,8 @@ pub struct Line {
     pub color: Color,
     pub width: Emu,
     pub dash: Dash,
+    /// 單線、雙線、粗細線…（`a:ln@cmpd`）
+    pub compound: Compound,
     /// Decorations at the start (`a:headEnd`) and end (`a:tailEnd`) of the path.
     pub head: LineEnd,
     pub tail: LineEnd,
@@ -205,7 +207,55 @@ pub struct Line {
 impl Line {
     /// A solid line without arrowheads.
     pub fn new(color: Color, width: Emu) -> Self {
-        Line { color, width, dash: Dash::Solid, head: LineEnd::NONE, tail: LineEnd::NONE }
+        Line { color, width, dash: Dash::Solid, compound: Compound::Single, head: LineEnd::NONE, tail: LineEnd::NONE }
+    }
+}
+
+/// `a:ln@cmpd`：線寬裡畫幾條線。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Compound {
+    #[default]
+    Single,
+    Double,
+    ThickThin,
+    ThinThick,
+    Triple,
+}
+
+impl Compound {
+    pub fn parse(s: &str) -> Compound {
+        match s {
+            "dbl" => Compound::Double,
+            "thickThin" => Compound::ThickThin,
+            "thinThick" => Compound::ThinThick,
+            "tri" => Compound::Triple,
+            _ => Compound::Single,
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Compound::Single => "sng",
+            Compound::Double => "dbl",
+            Compound::ThickThin => "thickThin",
+            Compound::ThinThick => "thinThick",
+            Compound::Triple => "tri",
+        }
+    }
+
+    /// 各條線在線寬裡的位置 `(起, 迄)`，以線寬為 1、中心為 0，正值在路徑前進方向的左側。
+    /// 比例和粗線所在的一側都是從 PowerPoint 匯出的 PDF 量出來的
+    /// （粗細線：粗線在左側，矩形的左側就是外側）。
+    pub fn bands(self) -> &'static [(f64, f64)] {
+        const THIRD: f64 = 1.0 / 3.0;
+        const SIXTH: f64 = 1.0 / 6.0;
+        match self {
+            Compound::Single => &[(-0.5, 0.5)],
+            Compound::Double => &[(SIXTH, 0.5), (-0.5, -SIXTH)],
+            Compound::ThickThin => &[(-0.1, 0.5), (-0.5, -0.3)],
+            Compound::ThinThick => &[(0.3, 0.5), (-0.5, 0.1)],
+            Compound::Triple => &[(THIRD, 0.5), (-SIXTH, SIXTH), (-0.5, -THIRD)],
+        }
     }
 }
 

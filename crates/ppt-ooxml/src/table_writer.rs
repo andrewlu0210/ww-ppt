@@ -30,7 +30,7 @@ fn border_xml(tag: &str, b: Option<Border>) -> String {
     match b {
         None => String::new(),
         Some(None) => format!("<a:{tag}><a:noFill/></a:{tag}>"),
-        Some(Some(l)) => format!(r#"<a:{tag} w="{}"><a:solidFill>{}</a:solidFill></a:{tag}>"#, l.width, color_xml(l.color)),
+        Some(Some(l)) => format!(r#"<a:{tag} w="{}"{}><a:solidFill>{}</a:solidFill></a:{tag}>"#, l.width, crate::writer::cmpd_attr(l.compound), color_xml(l.color)),
     }
 }
 
@@ -170,7 +170,7 @@ fn style_border(tag: &str, b: Option<Border>) -> String {
     match b {
         None => String::new(),
         Some(None) => format!("<a:{tag}><a:ln><a:noFill/></a:ln></a:{tag}>"),
-        Some(Some(l)) => format!(r#"<a:{tag}><a:ln w="{}"><a:solidFill>{}</a:solidFill></a:ln></a:{tag}>"#, l.width, color_xml(l.color)),
+        Some(Some(l)) => format!(r#"<a:{tag}><a:ln w="{}"{}><a:solidFill>{}</a:solidFill></a:ln></a:{tag}>"#, l.width, crate::writer::cmpd_attr(l.compound), color_xml(l.color)),
     }
 }
 
