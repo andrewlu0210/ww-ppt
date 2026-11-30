@@ -8,7 +8,9 @@
 # Private sample decks (real work documents): never commit
 /test.pptx
 /test.pdf
-/samples/vr/
+/samples/vr/*
+# 視覺回歸的基準分數要追蹤（上一行若寫成 /samples/vr/ 會忽略整個目錄，這裡就無法排除）
+!/samples/vr/baseline.json
 
 # Company template (the ww-pptx skill keeps its own copy): not tracked
 /samples/ww_template.pptx
