@@ -40,7 +40,7 @@ import {
 import { startAutomation } from "./lib/automation";
 import { cyclePanes } from "./lib/keyboard";
 import { mark, nextFrame, timed } from "./lib/perf";
-import { SHAPES_MARKER, type Command, type TableStyleInfo } from "./lib/commands";
+import { SHAPES_MARKER, type Command, type TableFlagsInfo, type TableStyleInfo } from "./lib/commands";
 import { EMOJI_FAMILY, ensureFonts, FALLBACK_FAMILIES } from "./lib/fonts";
 import { EMPTY_STATUS, shareStatus, type AnimationPreset, type Status } from "./lib/status";
 import { AnimationBadges } from "./components/AnimationTab";
@@ -197,7 +197,12 @@ export function App() {
   const [slideMenu, setSlideMenu] = useState<{ x: number; y: number; index: number | null; byKey?: boolean } | null>(null);
   const [ctxMenu, setCtxMenu] = useState<{ x: number; y: number; kind: ContextKind } | null>(null);
   const [altPopup, setAltPopup] = useState<{ x: number; y: number } | null>(null);
-  const [tableStyles, setTableStyles] = useState<TableStyleInfo[]>([]);
+  // 換文件或佈景主題時加一，讓表格樣式圖庫重算預覽
+  const [tableStylesRev, setTableStylesRev] = useState(0);
+  const tableStyles = useCallback(
+    (flags: TableFlagsInfo) => (tableStylesRev > 0 ? ((engineRef.current?.tableStyles(flags) ?? []) as TableStyleInfo[]) : []),
+    [tableStylesRev],
+  );
   const [animPresets, setAnimPresets] = useState<AnimationPreset[]>([]);
   const [shapeIcons, setShapeIcons] = useState<Map<string, PresetIcon>>(new Map());
   const [theme, setTheme] = useState<ThemeInfo | null>(null);
@@ -714,7 +719,7 @@ export function App() {
     setSchemes((s) => (s.colors.length > 0 ? s : { colors: engine.colorSchemes() as ColorSchemeInfo[], fonts: engine.fontSchemes() as FontSchemeInfo[] }));
     if (changed) {
       setLayoutThumbs([]);
-      setTableStyles(engine.tableStyles() as TableStyleInfo[]);
+      setTableStylesRev((r) => r + 1);
       await loadFonts(engine.fontFamilies() as string[]);
     }
   }, [loadFonts]);
@@ -731,7 +736,7 @@ export function App() {
       // A recovered document has unsaved changes.
       setDoc({ name, path, savedRevision: recovered ? -1 : engine.revision() });
       setLayoutNames(engine.layoutNames() as string[]);
-      setTableStyles(engine.tableStyles() as TableStyleInfo[]);
+      setTableStylesRev((r) => r + 1);
       setAnimPresets(engine.animationPresets() as AnimationPreset[]);
       setShapeIcons((icons) => (icons.size > 0 ? icons : new Map((engine.presetIcons(SHAPE_CATEGORIES.flatMap(([, names]) => names)) as PresetIcon[]).map((i) => [i.name, i]))));
       setLayoutThumbs([]);

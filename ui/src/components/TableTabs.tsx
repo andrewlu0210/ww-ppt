@@ -1,10 +1,10 @@
 // Contextual ribbon tabs for tables: 表格設計 (style, shading, borders) and 版面配置 (rows, merge, alignment).
 import { t } from "../i18n";
-import { useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { icons } from "./icons";
 import { ColorPicker } from "./ColorPicker";
 import { Popover } from "./Popover";
-import type { Command, TableStyleInfo } from "../lib/commands";
+import type { Command, TableFlagsInfo, TableStyleInfo } from "../lib/commands";
 import type { Status } from "../lib/status";
 
 const keepFocus = (e: React.MouseEvent) => e.preventDefault();
@@ -47,22 +47,170 @@ const BORDERS: [string, string][] = [
   ["none", t("table.noBorder")],
 ];
 
-/** A small table drawn with the style's colors. */
-function StylePreview({ s }: { s: TableStyleInfo }) {
-  const line = s.line || "#ffffff";
+const STYLE_KEY = { Light: "table.styleLight", Medium: "table.styleMedium", Dark: "table.styleDark", Themed: "table.styleThemed" } as const;
+
+/** 樣式在介面上的名稱：檔案裡的英文名稱（"Light Style 1 - Accent 2"）換成目前語言。 */
+export function styleLabel(name: string): string {
+  if (name === "No Style, No Grid") return t("table.noStyleNoGrid");
+  if (name === "No Style, Table Grid") return t("table.noStyleGrid");
+  const m = /^(Light|Medium|Dark|Themed) Style (\d+)(?: - Accent (\d)(?:\/Accent (\d))?)?$/.exec(name);
+  if (!m) return name;
+  const family = t(STYLE_KEY[m[1] as keyof typeof STYLE_KEY], { n: m[2] });
+  if (!m[3]) return family;
+  return `${family} - ${t("table.accent", { n: m[3] })}${m[4] ? "/" + t("table.accent", { n: m[4] }) : ""}`;
+}
+
+/** 系列名稱（去掉輔色），同一系列在功能區上排成一排。 */
+function familyOf(name: string): string {
+  return name.replace(/ - Accent.*$/, "");
+}
+
+/** PowerPoint 圖庫的分區。 */
+const GROUPS = [
+  ["best", t("table.groupBest")],
+  ["light", t("table.groupLight")],
+  ["medium", t("table.groupMedium")],
+  ["dark", t("table.groupDark")],
+] as const;
+
+function groupOf(name: string): (typeof GROUPS)[number][0] {
+  if (name.startsWith("Light")) return "light";
+  if (name.startsWith("Medium")) return "medium";
+  if (name.startsWith("Dark")) return "dark";
+  return "best";
+}
+
+const N = 5;
+const CW = 9;
+const CH = 6;
+
+/** 一條框線："顏色 寬度pt 線型"。雙線、三線畫成兩條細線。 */
+function Edge({ spec, x1, y1, x2, y2 }: { spec: string; x1: number; y1: number; x2: number; y2: number }) {
+  if (!spec) return null;
+  const [color, w, cmpd] = spec.split(" ");
+  const width = Number(w) >= 2 ? 1.4 : 0.8;
+  if (cmpd === "sng") return <line x1={x1} y1={y1} x2={x2} y2={y2} stroke={color} strokeWidth={width} />;
+  const [dx, dy] = y1 === y2 ? [0, 0.7] : [0.7, 0];
   return (
-    <span className="ts-preview" style={{ borderColor: line }}>
-      {[0, 1, 2, 3].map((r) => (
-        <span key={r} className="ts-row" style={{ background: r === 0 ? s.header || "transparent" : r % 2 === 1 ? s.band || s.body || "transparent" : s.body || "transparent", borderColor: line }} />
-      ))}
-    </span>
+    <>
+      <line x1={x1 - dx} y1={y1 - dy} x2={x2 - dx} y2={y2 - dy} stroke={color} strokeWidth={0.5} />
+      <line x1={x1 + dx} y1={y1 + dy} x2={x2 + dx} y2={y2 + dy} stroke={color} strokeWidth={0.5} />
+    </>
   );
 }
 
-export function TableDesignTab({ status, styles, run }: { status: Status; styles: TableStyleInfo[]; run: (c: Command) => void }) {
+/** 依目前的表格樣式選項畫出的小表格，每格一條短線代表文字。 */
+function StylePreview({ s }: { s: TableStyleInfo }) {
+  return (
+    <svg className="ts-preview" viewBox={`-1 -1 ${N * CW + 2} ${N * CH + 2}`} aria-hidden="true">
+      <rect x={-1} y={-1} width={N * CW + 2} height={N * CH + 2} fill="#fff" />
+      {s.cells.map(([fill, text, bold], i) => {
+        const x = (i % N) * CW;
+        const y = Math.floor(i / N) * CH;
+        return (
+          <g key={i}>
+            {fill && <rect x={x} y={y} width={CW} height={CH} fill={fill} />}
+            <line x1={x + 2} y1={y + CH / 2} x2={x + CW - 3} y2={y + CH / 2} stroke={text} strokeWidth={bold ? 1.3 : 0.7} />
+          </g>
+        );
+      })}
+      {s.cells.map(([, , , left, top, right, bottom], i) => {
+        const x = (i % N) * CW;
+        const y = Math.floor(i / N) * CH;
+        return (
+          <g key={i}>
+            <Edge spec={left} x1={x} y1={y} x2={x} y2={y + CH} />
+            <Edge spec={top} x1={x} y1={y} x2={x + CW} y2={y} />
+            <Edge spec={right} x1={x + CW} y1={y} x2={x + CW} y2={y + CH} />
+            <Edge spec={bottom} x1={x} y1={y + CH} x2={x + CW} y2={y + CH} />
+          </g>
+        );
+      })}
+    </svg>
+  );
+}
+
+function StyleItem({ s, active, onPick }: { s: TableStyleInfo; active: boolean; onPick: () => void }) {
+  const label = styleLabel(s.name);
+  return (
+    <button className={active ? "ts-item active" : "ts-item"} title={label} aria-label={label} aria-pressed={active} onMouseDown={keepFocus} onClick={onPick}>
+      <StylePreview s={s} />
+    </button>
+  );
+}
+
+/**
+ * 表格樣式：功能區上是目前樣式所屬系列的一排，「▾」打開依淺色／中等深淺／深色分區的完整圖庫，
+ * 和 PowerPoint 一樣。預覽依目前表格勾選的樣式選項畫。
+ */
+/** PowerPoint 的排列：同一分區裡依樣式編號（淺色 1、2、3…），同系列維持原本的輔色順序。 */
+function galleryOrder(styles: TableStyleInfo[]): TableStyleInfo[] {
+  const key = (name: string) => {
+    if (name.startsWith("No Style")) return name.includes("No Grid") ? 0 : 2;
+    const m = /^Themed Style (\d+)/.exec(name);
+    if (m) return Number(m[1]) * 2 - 1; // 最符合文件：無格線、佈景主題 1、表格格線、佈景主題 2
+    return Number(/Style (\d+)/.exec(name)?.[1] ?? 0);
+  };
+  return styles.map((s, i) => ({ s, i })).sort((a, b) => key(a.s.name) - key(b.s.name) || a.i - b.i).map(({ s }) => s);
+}
+
+function StyleGallery({ styles: unordered, current, onPick }: { styles: TableStyleInfo[]; current?: string; onPick: (id: string) => void }) {
+  const styles = useMemo(() => galleryOrder(unordered), [unordered]);
+  const active = styles.find((s) => s.id === current);
+  const family = familyOf(active?.name ?? "Medium Style 2");
+  const row = styles.filter((s) => familyOf(s.name) === family);
+  return (
+    <div className="ts-gallery">
+      <div className="ts-row-items">
+        {row.map((s) => (
+          <StyleItem key={s.id} s={s} active={s.id === current} onPick={() => onPick(s.id)} />
+        ))}
+      </div>
+      <Popover
+        button={(open, toggle) => (
+          <button className={open ? "ts-more active" : "ts-more"} title={t("table.moreStyles")} aria-label={t("table.moreStyles")} onMouseDown={keepFocus} onClick={toggle}>
+            ▾
+          </button>
+        )}
+      >
+        {(close) => (
+          <div className="ts-panel">
+            {GROUPS.map(([group, label]) => {
+              const items = styles.filter((s) => groupOf(s.name) === group);
+              if (items.length === 0) return null;
+              return (
+                <div key={group} className="ts-section" role="group" aria-label={label}>
+                  <div className="ts-section-title">{label}</div>
+                  <div className="ts-grid">
+                    {items.map((s) => (
+                      <StyleItem
+                        key={s.id}
+                        s={s}
+                        active={s.id === current}
+                        onPick={() => {
+                          onPick(s.id);
+                          close();
+                        }}
+                      />
+                    ))}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </Popover>
+    </div>
+  );
+}
+
+export function TableDesignTab({ status, styles: loadStyles, run }: { status: Status; styles: (flags: TableFlagsInfo) => TableStyleInfo[]; run: (c: Command) => void }) {
   const [borderColor, setBorderColor] = useState("#000000");
   const [borderWidth, setBorderWidth] = useState(1);
   const flags = status.tableFlags ?? {};
+  const flagKey = FLAGS.map(([k]) => (flags[k] ? "1" : "0")).join("");
+  // 勾選的樣式選項改變時，預覽跟著重算（flags 每次都是新物件，所以用 flagKey 判斷）
+  const styles = useMemo(() => loadStyles(flags), [loadStyles, flagKey]);
   return (
     <>
       <Group label={t("table.styleOptions")}>
@@ -76,13 +224,7 @@ export function TableDesignTab({ status, styles, run }: { status: Status; styles
         </div>
       </Group>
       <Group label={t("table.styles")}>
-        <div className="ts-gallery">
-          {styles.map((s) => (
-            <button key={s.id} className={status.tableStyle === s.id ? "ts-item active" : "ts-item"} title={s.name} onMouseDown={keepFocus} onClick={() => run({ kind: "tableStyle", id: s.id })}>
-              <StylePreview s={s} />
-            </button>
-          ))}
-        </div>
+        <StyleGallery styles={styles} current={status.tableStyle} onPick={(id) => run({ kind: "tableStyle", id })} />
       </Group>
       <Group label={t("table.shadingBorders")}>
         <div className="rb-col">

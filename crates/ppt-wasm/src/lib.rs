@@ -2508,24 +2508,49 @@ impl App {
         self.touch(changed)
     }
 
-    /// Gallery styles with the colors a preview needs: `{id, name, header, band, body, line}`.
+    /// 表格樣式圖庫：`{id, name, cells}`。`cells` 是依 `flags`（`{firstRow, bandRow, …}`，
+    /// 同 `status().tableFlags`）套用樣式後的 5×5 預覽，逐列排列；每格是
+    /// `[填色, 文字顏色, 粗體, 左, 上, 右, 下]`，框線寫成 `"顏色 寬度pt 線型"`，沒有則是空字串。
     #[wasm_bindgen(js_name = tableStyles)]
-    pub fn table_styles(&self) -> Array {
-        use ppt_model::table::{CellFill, StylePart};
-        let fill = |p: &StylePart| match p.fill {
-            Some(CellFill::Solid(c)) => hex(c),
-            _ => String::new(),
-        };
-        let line = |p: &StylePart| p.inside_h.or(p.bottom).flatten().map(|l| hex(l.color)).unwrap_or_default();
+    pub fn table_styles(&self, flags: JsValue) -> Array {
+        use ppt_model::table::{TableCell, TableFlags, TableRow};
+        let flag = |k: &str| Reflect::get(&flags, &k.into()).ok().and_then(|v| v.as_bool()).unwrap_or(false);
+        let flags = TableFlags { first_row: flag("firstRow"), last_row: flag("lastRow"), first_col: flag("firstCol"), last_col: flag("lastCol"), band_row: flag("bandRow"), band_col: flag("bandCol") };
+        const N: usize = 5;
+        let css = |c: Color| if c.a == 255 { hex(c) } else { format!("rgba({},{},{},{:.3})", c.r, c.g, c.b, c.a as f64 / 255.0) };
+        let border = |l: Option<ppt_model::Line>| l.filter(|l| l.width > 0).map(|l| format!("{} {} {}", css(l.color), l.width as f64 / EMU_PER_PT, l.compound.name())).unwrap_or_default();
         self.editor
             .pres
             .table_styles
             .iter()
             .map(|s| {
+                let table = ppt_model::Table {
+                    cols: vec![1; N],
+                    rows: (0..N).map(|_| TableRow { height: 1, cells: vec![TableCell::default(); N] }).collect(),
+                    flags,
+                    style: Some(s.clone()),
+                };
+                let cells: Array = (0..N * N)
+                    .map(|i| {
+                        let (r, c) = (i / N, i % N);
+                        let look = table.look(r, c);
+                        let parts = table.parts_for(r, c);
+                        let text = parts.iter().rev().find_map(|p| p.color).unwrap_or(Color::BLACK);
+                        let bold = parts.iter().rev().find_map(|p| p.bold).unwrap_or(false);
+                        let cell = Array::new();
+                        cell.push(&look.fill.map(css).unwrap_or_default().into());
+                        cell.push(&css(text).into());
+                        cell.push(&bold.into());
+                        for b in look.borders {
+                            cell.push(&border(b).into());
+                        }
+                        JsValue::from(cell)
+                    })
+                    .collect();
                 let o = Object::new();
-                for (k, v) in [("id", s.id.clone()), ("name", s.name.clone()), ("header", fill(&s.first_row)), ("band", fill(&s.band1_h)), ("body", fill(&s.whole)), ("line", line(&s.whole))] {
-                    let _ = Reflect::set(&o, &k.into(), &v.into());
-                }
+                let _ = Reflect::set(&o, &"id".into(), &s.id.clone().into());
+                let _ = Reflect::set(&o, &"name".into(), &s.name.clone().into());
+                let _ = Reflect::set(&o, &"cells".into(), &cells.into());
                 JsValue::from(o)
             })
             .collect()

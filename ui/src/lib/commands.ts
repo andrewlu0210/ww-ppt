@@ -159,15 +159,18 @@ export interface ParagraphSpec {
   lineSpacing?: number;
 }
 
-/** A gallery table style with the colors its preview needs (`App::tableStyles()`). */
+/**
+ * 表格樣式圖庫的一項（`App::tableStyles(flags)`）。`cells` 是套用目前「表格樣式選項」後的
+ * 5×5 預覽，逐列排列：`[填色, 文字顏色, 粗體, 左, 上, 右, 下]`，框線寫成 `"顏色 寬度pt 線型"`。
+ */
 export interface TableStyleInfo {
   id: string;
   name: string;
-  header: string;
-  band: string;
-  body: string;
-  line: string;
+  cells: [string, string, boolean, string, string, string, string][];
 }
+
+/** 表格樣式選項（`status().tableFlags`）。 */
+export type TableFlagsInfo = Record<string, boolean>;
 
 /** Put on the system clipboard when shapes are copied, so paste knows to use the internal clipboard. */
 export const SHAPES_MARKER = "\u2063ww-ppt-shapes";

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { focusables, moveFocus, ownsArrows } from "../lib/keyboard";
 
 /**
@@ -36,6 +36,14 @@ export function Popover(props: { button: (open: boolean, toggle: () => void) => 
   }, [open]);
   useEffect(() => {
     if (open && opener.current) focusables(panel.current)[0]?.focus();
+  }, [open]);
+  // 面板超出視窗右緣時往左移（例如功能區右側的表格樣式圖庫）
+  useLayoutEffect(() => {
+    const el = panel.current;
+    if (!open || !el) return;
+    el.style.left = "";
+    const overflow = el.getBoundingClientRect().right - (window.innerWidth - 8);
+    if (overflow > 0) el.style.left = `${-overflow}px`;
   }, [open]);
   const toggle = () => {
     const active = document.activeElement as HTMLElement | null;

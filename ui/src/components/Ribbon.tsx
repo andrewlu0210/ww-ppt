@@ -18,7 +18,7 @@ import { Combobox } from "./Combobox";
 import { LinkPicker } from "./LinkPicker";
 import { focusables, moveFocus, ownsArrows } from "../lib/keyboard";
 import { focusCanvas } from "./CanvasHost";
-import { FONT_SIZES, type Command, type TableStyleInfo } from "../lib/commands";
+import { FONT_SIZES, type Command, type TableFlagsInfo, type TableStyleInfo } from "../lib/commands";
 import { ribbonStatusEqual, type AnimationPreset, type Status } from "../lib/status";
 
 /** Character spacing presets (points), as PowerPoint names them. */
@@ -117,7 +117,8 @@ interface Props {
   linkRequest: number;
   /** The format painter is waiting for a target. */
   painter: "once" | "sticky" | null;
-  tableStyles: TableStyleInfo[];
+  /** 依表格樣式選項取得圖庫（含預覽）。 */
+  tableStyles: (flags: TableFlagsInfo) => TableStyleInfo[];
   notesOpen: boolean;
   usePresenter: boolean;
   /** Spell checking as you type. */
