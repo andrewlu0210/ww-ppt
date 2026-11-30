@@ -182,10 +182,11 @@ fn apply_mods(color: Color, n: Node) -> Color {
                     rgb = hsl_to_rgb(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
                     hsl_dirty = false;
                 }
+                // PowerPoint 在線性 RGB（scRGB）裡混白或混黑，不是在 sRGB 裡（已和 PowerPoint 匯出的 PDF 比對）
                 let f = |c: u8| {
-                    let c = c as f64 / 255.0;
+                    let c = srgb_to_linear(c as f64 / 255.0);
                     let out = if m.tag_name().name() == "tint" { 1.0 - (1.0 - c) * v } else { c * v };
-                    (out.clamp(0.0, 1.0) * 255.0).round() as u8
+                    (linear_to_srgb(out.clamp(0.0, 1.0)) * 255.0).round() as u8
                 };
                 rgb = Color { r: f(rgb.r), g: f(rgb.g), b: f(rgb.b), a: rgb.a };
                 (h, s, l) = rgb_to_hsl(rgb);
@@ -198,6 +199,14 @@ fn apply_mods(color: Color, n: Node) -> Color {
         rgb = hsl_to_rgb(h, s.clamp(0.0, 1.0), l.clamp(0.0, 1.0));
     }
     Color { a: alpha, ..rgb }
+}
+
+fn srgb_to_linear(c: f64) -> f64 {
+    if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) }
+}
+
+fn linear_to_srgb(c: f64) -> f64 {
+    if c <= 0.003_130_8 { c * 12.92 } else { 1.055 * c.powf(1.0 / 2.4) - 0.055 }
 }
 
 fn rgb_to_hsl(c: Color) -> (f64, f64, f64) {

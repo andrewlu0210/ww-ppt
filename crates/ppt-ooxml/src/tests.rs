@@ -153,7 +153,8 @@ fn shape_style_references_and_runs() {
     assert_eq!(rect.fill, Color::from_hex("4472C4").map(ppt_model::Paint::Solid));
     let line = rect.line.unwrap();
     assert_eq!(line.width, 12_700);
-    assert_eq!(line.color, Color::rgb(0x22, 0x39, 0x62));
+    // shade 50% 在線性 RGB 裡計算，和 PowerPoint 一致
+    assert_eq!(line.color, Color::rgb(0x2F, 0x52, 0x8F));
     match &rect.geometry {
         ppt_model::Geometry::Preset { name, adjust } => {
             assert_eq!(name, "roundRect");
