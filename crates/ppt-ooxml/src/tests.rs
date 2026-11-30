@@ -25,6 +25,11 @@ fn sample_pptx() -> Vec<u8> {
 
 /// The sample deck with `locks` inside the group's `p:cNvGrpSpPr`.
 fn sample_pptx_with_group_locks(locks: &str) -> Vec<u8> {
+    sample_pptx_with(locks, "你好 PowerPoint")
+}
+
+/// The sample deck with `locks` in the group and `title` as the title's raw `a:t` content.
+fn sample_pptx_with(locks: &str, title: &str) -> Vec<u8> {
     // A one-member group is not saved as a group, so the locked variant gets a second member.
     let second = if locks.is_empty() { "" } else { r#"<p:sp><p:nvSpPr><p:cNvPr id="7" name="Child2"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="50" cy="50"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp>"# };
     let theme = format!(
@@ -61,7 +66,7 @@ fn sample_pptx_with_group_locks(locks: &str) -> Vec<u8> {
     let slide = format!(
         r#"<p:sld {NS}><p:cSld><p:spTree>
             <p:sp><p:nvSpPr><p:cNvPr id="2" name="標題 1"/><p:cNvSpPr/><p:nvPr><p:ph type="ctrTitle"/></p:nvPr></p:nvSpPr><p:spPr/>
-              <p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="zh-TW"/><a:t>你好 PowerPoint</a:t></a:r></a:p></p:txBody></p:sp>
+              <p:txBody><a:bodyPr/><a:p><a:r><a:rPr lang="zh-TW"/><a:t>{title}</a:t></a:r></a:p></p:txBody></p:sp>
             <p:sp><p:nvSpPr><p:cNvPr id="3" name="Rect"/><p:cNvSpPr/><p:nvPr/></p:nvSpPr>
               <p:spPr><a:xfrm rot="5400000"><a:off x="10" y="20"/><a:ext cx="30" cy="40"/></a:xfrm><a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" fmla="val 10000"/></a:avLst></a:prstGeom></p:spPr>
               <p:style><a:lnRef idx="2"><a:schemeClr val="accent1"><a:shade val="50000"/></a:schemeClr></a:lnRef><a:fillRef idx="1"><a:schemeClr val="accent1"/></a:fillRef>
@@ -164,6 +169,21 @@ fn shape_style_references_and_runs() {
     assert_eq!(p.runs[2].style.size_pt, 12.0);
     assert_eq!(p.runs[2].style.color, Color::rgb(255, 0, 0));
     assert_eq!(p.bullet, None);
+}
+
+#[test]
+fn raw_newlines_in_run_text_are_line_breaks() {
+    // Mac PowerPoint 從 Excel 貼上時，`a:t` 裡會直接有換行；PowerPoint 顯示成段落內換行。
+    let pres = parse_pptx(&sample_pptx_with("", "滿意評分\n得分 100&#13;&#10;扣分&#13;0")).unwrap();
+    let body = pres.slides[0].shapes[0].text.as_ref().unwrap();
+    assert_eq!(body.paragraphs.len(), 1);
+    assert_eq!(body.paragraphs[0].runs[0].text, "滿意評分\u{2028}得分 100\u{2028}扣分\u{2028}0");
+
+    // 改過後存檔寫成 `a:br`，再開啟內容不變
+    let mut edited = pres.clone();
+    edited.slide_mut(0).unwrap().shapes[0].text.as_mut().unwrap().paragraphs[0].align = Align::Right;
+    let again = parse_pptx(&save_pptx(&edited).unwrap()).unwrap();
+    assert_eq!(again.slides[0].shapes[0].text.as_ref().unwrap().paragraphs[0].text(), body.paragraphs[0].text());
 }
 
 #[test]

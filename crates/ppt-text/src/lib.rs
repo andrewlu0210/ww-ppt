@@ -291,12 +291,14 @@ impl TextEngine {
             let widest_overhang = extra.iter().copied().fold(0.0f32, f32::max);
             breaker.state_mut().set_layout_max_advance(if body.wrap { max + widest_overhang } else { max });
             let (mut para, mut first) = (0usize, true);
+            let last = body.paragraphs.len() - 1;
             loop {
-                let p = &body.paragraphs[para.min(body.paragraphs.len() - 1)];
+                let p = &body.paragraphs[para.min(last)];
                 let mut x = to_pt(p.mar_l);
                 if first {
                     if para > 0 {
-                        let prev = &body.paragraphs[para - 1];
+                        // 文字裡的 `\n` 比段落多時（不該發生），沿用最後一段，不要越界。
+                        let prev = &body.paragraphs[(para - 1).min(last)];
                         let y = breaker.state().line_y();
                         breaker.state_mut().set_line_y(y + (prev.space_after + p.space_before) as f64);
                     }

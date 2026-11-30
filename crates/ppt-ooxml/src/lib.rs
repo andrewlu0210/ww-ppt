@@ -1138,10 +1138,14 @@ fn text_body(tx: Node, master: &Master, ph: Option<&Placeholder>, inherited: &[&
                         let raw = child(c, "t").and_then(|t| t.text()).unwrap_or_default();
                         // Symbol-font codes (U+F020..U+F0FF) become the characters they stand for.
                         let sym = child(c, "rPr").and_then(|r| child(r, "sym")).and_then(|f| f.attribute("typeface")).unwrap_or("Wingdings");
+                        // `a:t` 裡直接出現的換行（Mac PowerPoint 從 Excel 貼上時會這樣寫）
+                        // PowerPoint 顯示成段落內換行，和 `a:br` 相同，所以轉成 U+2028。
                         let text: String = raw
+                            .replace("\r\n", "\n")
                             .chars()
                             .map(|ch| match ch as u32 {
                                 0xF020..=0xF0FF => ppt_model::bullet::symbol_char(sym, ch).or_else(|| ppt_model::bullet::symbol_char("Wingdings", ch)).unwrap_or(ch),
+                                0x0A | 0x0D => '\u{2028}',
                                 _ => ch,
                             })
                             .collect();
