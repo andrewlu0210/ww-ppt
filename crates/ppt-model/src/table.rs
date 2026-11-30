@@ -94,6 +94,11 @@ pub struct TableStyle {
     pub last_row: StylePart,
     pub first_col: StylePart,
     pub last_col: StylePart,
+    /// 角落儲存格（`a:nwCell` 等）：標題列/合計列和首欄/末欄同時開啟時，四個角各自的格式。
+    pub nw_cell: StylePart,
+    pub ne_cell: StylePart,
+    pub sw_cell: StylePart,
+    pub se_cell: StylePart,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -108,6 +113,16 @@ pub struct StylePart {
     pub bold: Option<bool>,
     pub italic: Option<bool>,
     pub color: Option<Color>,
+}
+
+/// 表格樣式部位涵蓋的範圍：整個表格、一整列（帶狀列、標題列、合計列）或一整欄。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Region {
+    Table,
+    Row,
+    Col,
+    /// 單一儲存格（角落）：四邊都是外緣。
+    Cell,
 }
 
 /// Fill and borders of one cell after applying the table style.
@@ -128,34 +143,48 @@ impl Table {
 
     /// Style parts that apply to cell (`row`, `col`), lowest priority first.
     pub fn parts_for(&self, row: usize, col: usize) -> Vec<&StylePart> {
+        self.regions_for(row, col).into_iter().map(|(p, _)| p).collect()
+    }
+
+    /// 和 [`Self::parts_for`] 相同，另外附上每個部位涵蓋的區域。
+    fn regions_for(&self, row: usize, col: usize) -> Vec<(&StylePart, Region)> {
         let Some(style) = self.style.as_deref() else { return Vec::new() };
         let f = &self.flags;
         let (rows, cols) = (self.rows.len(), self.cols.len());
-        let mut parts = vec![&style.whole];
+        let mut parts = vec![(&style.whole, Region::Table)];
         if f.band_col && !(f.first_col && col == 0) && !(f.last_col && col + 1 == cols) {
             let i = col - usize::from(f.first_col);
-            parts.push(if i.is_multiple_of(2) { &style.band1_v } else { &style.band2_v });
+            parts.push((if i.is_multiple_of(2) { &style.band1_v } else { &style.band2_v }, Region::Col));
         }
         if f.band_row {
             let header = f.first_row && row == 0;
             let footer = f.last_row && row + 1 == rows;
             if !header && !footer {
                 let i = row - usize::from(f.first_row);
-                parts.push(if i.is_multiple_of(2) { &style.band1_h } else { &style.band2_h });
+                parts.push((if i.is_multiple_of(2) { &style.band1_h } else { &style.band2_h }, Region::Row));
             }
         }
         if f.first_col && col == 0 {
-            parts.push(&style.first_col);
+            parts.push((&style.first_col, Region::Col));
         }
         if f.last_col && col + 1 == cols {
-            parts.push(&style.last_col);
+            parts.push((&style.last_col, Region::Col));
         }
         if f.last_row && row + 1 == rows {
-            parts.push(&style.last_row);
+            parts.push((&style.last_row, Region::Row));
         }
         if f.first_row && row == 0 {
-            parts.push(&style.first_row);
+            parts.push((&style.first_row, Region::Row));
         }
+        // 角落儲存格的優先權最高，蓋過標題列/合計列與首欄/末欄
+        let (top, bottom, left, right) = (row == 0, row + 1 == rows, col == 0, col + 1 == cols);
+        let corners = [
+            (f.last_row && f.last_col && bottom && right, &style.se_cell),
+            (f.last_row && f.first_col && bottom && left, &style.sw_cell),
+            (f.first_row && f.last_col && top && right, &style.ne_cell),
+            (f.first_row && f.first_col && top && left, &style.nw_cell),
+        ];
+        parts.extend(corners.into_iter().filter(|(on, _)| *on).map(|(_, p)| (p, Region::Cell)));
         parts
     }
 
@@ -169,16 +198,19 @@ impl Table {
 
         let mut fill = CellFill::None;
         let mut edges: [Border; 4] = [None; 4];
-        let parts = self.parts_for(row, col);
-        for part in &parts {
+        for (part, region) in self.regions_for(row, col) {
             if let Some(f) = part.fill {
                 fill = f;
             }
-            let pick = |outer: Option<Border>, inside: Option<Border>, is_outer: bool| if is_outer { outer } else { inside.or(outer) };
-            let left = pick(part.left, part.inside_v, col == 0);
-            let top = pick(part.top, part.inside_h, row == 0);
-            let right = pick(part.right, part.inside_v, last_col + 1 >= cols);
-            let bottom = pick(part.bottom, part.inside_h, last_row + 1 >= rows);
+            // 部位的 left/right/top/bottom 只用在它所涵蓋區域的外緣，區域內部用 insideH/insideV
+            // （例如 wholeTbl 的 top 只畫表格最上緣；標題列的 bottom 畫在第一列下緣）。
+            let row_region = matches!(region, Region::Row | Region::Cell);
+            let col_region = matches!(region, Region::Col | Region::Cell);
+            let pick = |outer: Option<Border>, inside: Option<Border>, is_outer: bool| if is_outer { outer } else { inside };
+            let left = pick(part.left, part.inside_v, col_region || col == 0);
+            let top = pick(part.top, part.inside_h, row_region || row == 0);
+            let right = pick(part.right, part.inside_v, col_region || last_col + 1 >= cols);
+            let bottom = pick(part.bottom, part.inside_h, row_region || last_row + 1 >= rows);
             for (edge, value) in edges.iter_mut().zip([left, top, right, bottom]) {
                 if let Some(v) = value {
                     *edge = v;
@@ -302,6 +334,53 @@ mod tests {
         assert_eq!(corner[RIGHT], Some(line(1)));
         assert_eq!(corner[BOTTOM], Some(line(1)));
         assert_eq!(corner[TOP], Some(line(2)));
+    }
+
+    #[test]
+    fn whole_table_edges_stay_on_the_outside() {
+        // wholeTbl 只有上下緣（像淺色樣式 1）：表格內部不畫橫線
+        let mut t = table(3, 2);
+        let style = TableStyle { whole: StylePart { top: Some(Some(line(1))), bottom: Some(Some(line(1))), ..Default::default() }, ..Default::default() };
+        t.style = Some(Arc::new(style));
+        t.flags = TableFlags::default();
+        assert_eq!(t.look(0, 0).borders[TOP], Some(line(1)));
+        assert_eq!(t.look(0, 0).borders[BOTTOM], None);
+        assert_eq!(t.look(1, 0).borders[TOP], None);
+        assert_eq!(t.look(2, 0).borders[BOTTOM], Some(line(1)));
+    }
+
+    #[test]
+    fn row_and_column_parts_use_their_own_edges() {
+        // 帶狀列的上下緣畫在每一列；首欄的右緣畫在每一列的第一格右邊
+        let mut t = table(4, 3);
+        let style = TableStyle {
+            band1_h: StylePart { top: Some(Some(line(5))), ..Default::default() },
+            first_col: StylePart { right: Some(Some(line(6))), ..Default::default() },
+            ..Default::default()
+        };
+        t.style = Some(Arc::new(style));
+        t.flags = TableFlags { band_row: true, first_col: true, ..Default::default() };
+        assert_eq!(t.look(2, 1).borders[TOP], Some(line(5)));
+        assert_eq!(t.look(1, 1).borders[TOP], None, "band2H has no edges");
+        assert_eq!(t.look(3, 0).borders[RIGHT], Some(line(6)));
+        assert_eq!(t.look(3, 1).borders[RIGHT], None);
+    }
+
+    #[test]
+    fn corner_cells_win_over_rows_and_columns() {
+        let mut t = table(3, 3);
+        let style = TableStyle {
+            first_col: StylePart { color: Some(Color::WHITE), ..Default::default() },
+            last_row: StylePart { bold: Some(true), ..Default::default() },
+            sw_cell: StylePart { color: Some(Color::BLACK), ..Default::default() },
+            ..Default::default()
+        };
+        t.style = Some(Arc::new(style));
+        t.flags = TableFlags { first_col: true, last_row: true, ..Default::default() };
+        let color = |r, c| t.parts_for(r, c).iter().rev().find_map(|p| p.color);
+        assert_eq!(color(2, 0), Some(Color::BLACK));
+        assert_eq!(color(1, 0), Some(Color::WHITE));
+        assert_eq!(color(2, 2), None);
     }
 
     #[test]

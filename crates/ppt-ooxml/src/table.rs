@@ -70,6 +70,211 @@ fn style_part(n: Option<Node>, ctx: &ColorCtx) -> StylePart {
 /// 帶狀列/欄填 20% 的輔色。框線粗細與顏色已和 PowerPoint 匯出的 PDF 比對過。
 const LIGHT_STYLE_3_XML: &str = r#"<a:tblStyle styleId="{BC89EF96-8CEA-46FF-86C4-4CE0E7609802}" styleName="Light Style 3 - Accent 1"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:left><a:right><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:right><a:top><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:top><a:bottom><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom><a:insideH><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:insideH><a:insideV><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H><a:band1V><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1V><a:lastCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:lastCol><a:firstCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstCol><a:lastRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:top><a:ln w="50800" cmpd="dbl"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:bottom><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:firstRow></a:tblStyle>"#;
 
+// ---- 內建樣式的 XML 產生器 ----
+// 顏色寫成 "accent1"、"accent1 tint=20000"、"lt1 alpha=20000"；"none" 表示 noFill。
+
+fn clr(spec: &str) -> String {
+    let mut it = spec.split_whitespace();
+    let name = it.next().unwrap_or("tx1");
+    let mods: String = it.filter_map(|m| m.split_once('=')).map(|(k, v)| format!(r#"<a:{k} val="{v}"/>"#)).collect();
+    if mods.is_empty() { format!(r#"<a:schemeClr val="{name}"/>"#) } else { format!(r#"<a:schemeClr val="{name}">{mods}</a:schemeClr>"#) }
+}
+
+fn fill(spec: &str) -> String {
+    if spec == "none" { "<a:noFill/>".into() } else { format!("<a:solidFill>{}</a:solidFill>", clr(spec)) }
+}
+
+/// 框線 `(邊, 寬度 EMU, 顏色)`；寬度 0 表示明確無框線，顏色前加 "dbl " 表示雙線。
+type Edge<'a> = (&'a str, i64, &'a str);
+
+fn tc_bdr(edges: &[Edge]) -> String {
+    let inner: String = edges
+        .iter()
+        .map(|&(edge, w, spec)| {
+            let ln = if w == 0 {
+                "<a:ln><a:noFill/></a:ln>".to_string()
+            } else {
+                let (cmpd, spec) = spec.strip_prefix("dbl ").map(|s| ("dbl", s)).unwrap_or(("sng", spec));
+                format!(r#"<a:ln w="{w}" cmpd="{cmpd}">{}</a:ln>"#, fill(spec))
+            };
+            format!("<a:{edge}>{ln}</a:{edge}>")
+        })
+        .collect();
+    if inner.is_empty() { "<a:tcBdr/>".into() } else { format!("<a:tcBdr>{inner}</a:tcBdr>") }
+}
+
+/// 一個部位（`a:wholeTbl`、`a:firstRow`…）：粗體、文字顏色、框線、填色。
+fn part(tag: &str, bold: bool, text: Option<&str>, edges: &[Edge], cell_fill: Option<&str>) -> String {
+    let b = if bold { r#" b="on""# } else { "" };
+    let tx = match text {
+        Some(c) => format!(r#"<a:tcTxStyle{b}><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef>{}</a:tcTxStyle>"#, clr(c)),
+        None if bold => format!("<a:tcTxStyle{b}/>"),
+        None => String::new(),
+    };
+    let f = cell_fill.map(|s| format!("<a:fill>{}</a:fill>", fill(s))).unwrap_or_default();
+    format!("<a:{tag}>{tx}<a:tcStyle>{}{f}</a:tcStyle></a:{tag}>", tc_bdr(edges))
+}
+
+const ALL_EDGES: [&str; 6] = ["left", "right", "top", "bottom", "insideH", "insideV"];
+
+fn edges<'a>(names: &[&'a str], w: i64, spec: &'a str) -> Vec<Edge<'a>> {
+    names.iter().map(|&n| (n, w, spec)).collect()
+}
+
+/// 各系列的部位定義；`c` 是主色（輔色或無輔色版的顏色），`c2` 是深色樣式 2 的標題列顏色。
+fn family_parts(family: &str, c: &str, c2: &str) -> Vec<String> {
+    let t = |m: &str| format!("{c} {m}");
+    match family {
+        "Light Style 1" => vec![
+            part("wholeTbl", false, Some("tx1"), &[("top", 12_700, c), ("bottom", 12_700, c)], Some("none")),
+            part("band1H", false, None, &[], Some(&t("alpha=20000"))),
+            part("band1V", false, None, &[], Some(&t("alpha=20000"))),
+            part("lastCol", true, None, &[], None),
+            part("firstCol", true, None, &[], None),
+            part("lastRow", true, None, &[("top", 12_700, c)], Some("none")),
+            part("firstRow", true, None, &[("bottom", 12_700, c)], Some("none")),
+        ],
+        "Light Style 2" => vec![
+            part("wholeTbl", false, Some("tx1"), &edges(&["left", "right", "top", "bottom"], 12_700, c), Some("none")),
+            part("band1H", false, None, &[("top", 12_700, c), ("bottom", 12_700, c)], None),
+            part("band1V", false, None, &[("left", 12_700, c), ("right", 12_700, c)], None),
+            part("band2V", false, None, &[("left", 12_700, c), ("right", 12_700, c)], None),
+            part("lastCol", true, None, &[], None),
+            part("firstCol", true, None, &[], None),
+            part("lastRow", true, None, &[("top", 50_800, &format!("dbl {c}"))], Some("none")),
+            part("firstRow", true, Some("bg1"), &[], Some(c)),
+        ],
+        "Medium Style 1" => vec![
+            part("wholeTbl", false, Some("dk1"), &edges(&["left", "right", "top", "bottom", "insideH"], 12_700, c), Some("lt1")),
+            part("band1H", false, None, &[], Some(&t("tint=20000"))),
+            part("band1V", false, None, &[], Some(&t("tint=20000"))),
+            part("lastCol", true, None, &[], None),
+            part("firstCol", true, None, &[], None),
+            part("lastRow", true, None, &[("top", 50_800, &format!("dbl {c}"))], Some("lt1")),
+            part("firstRow", true, Some("lt1"), &[], Some(c)),
+        ],
+        "Medium Style 3" => vec![
+            part("wholeTbl", false, Some("dk1"), &[("left", 0, ""), ("right", 0, ""), ("top", 25_400, "dk1"), ("bottom", 25_400, "dk1"), ("insideH", 0, ""), ("insideV", 0, "")], Some("lt1")),
+            part("band1H", false, None, &[], Some("dk1 tint=20000")),
+            part("band1V", false, None, &[], Some("dk1 tint=20000")),
+            part("lastCol", true, Some("lt1"), &[], Some(c)),
+            part("firstCol", true, Some("lt1"), &[], Some(c)),
+            part("lastRow", true, None, &[("top", 50_800, "dbl dk1")], Some("lt1")),
+            part("firstRow", true, Some("lt1"), &[("bottom", 25_400, "dk1")], Some(c)),
+            part("seCell", false, Some("dk1"), &[], None),
+            part("swCell", false, Some("dk1"), &[], None),
+        ],
+        "Medium Style 4" => vec![
+            part("wholeTbl", false, Some("dk1"), &edges(&ALL_EDGES, 12_700, c), Some(&t("tint=20000"))),
+            part("band1H", false, None, &[], Some(&t("tint=40000"))),
+            part("band1V", false, None, &[], Some(&t("tint=40000"))),
+            part("lastCol", true, None, &[], None),
+            part("firstCol", true, None, &[], None),
+            part("lastRow", true, None, &[("top", 25_400, c)], Some(&t("tint=20000"))),
+            part("firstRow", true, None, &[], Some(&t("tint=20000"))),
+        ],
+        "Dark Style 1" => {
+            // 輔色版把輔色加深；無輔色版則是把 dk1 調淡（PowerPoint 實測）
+            let (whole, band, edge, last) = if c == "dk1" {
+                (t("tint=20000"), t("tint=40000"), t("tint=60000"), t("tint=60000"))
+            } else {
+                (c.to_string(), t("shade=60000"), t("shade=60000"), t("shade=40000"))
+            };
+            vec![
+                part("wholeTbl", false, Some("lt1"), &[], Some(&whole)),
+                part("band1H", false, None, &[], Some(&band)),
+                part("band1V", false, None, &[], Some(&band)),
+                part("lastCol", true, None, &[("left", 25_400, "lt1")], Some(&edge)),
+                part("firstCol", true, None, &[("right", 25_400, "lt1")], Some(&edge)),
+                // 標題列與合計列裡不畫首欄/末欄旁的直線
+                part("lastRow", true, None, &[("top", 25_400, "lt1"), ("insideV", 0, "")], Some(&last)),
+                part("firstRow", true, None, &[("bottom", 25_400, "lt1"), ("insideV", 0, "")], Some("dk1")),
+            ]
+        }
+        "Dark Style 2" => vec![
+            part("wholeTbl", false, Some("dk1"), &[], Some(&t("tint=20000"))),
+            part("band1H", false, None, &[], Some(&t("tint=40000"))),
+            part("band1V", false, None, &[], Some(&t("tint=40000"))),
+            part("lastCol", true, None, &[], None),
+            part("firstCol", true, None, &[], None),
+            part("lastRow", true, None, &[("top", 50_800, "dbl dk1")], Some(&t("tint=20000"))),
+            part("firstRow", true, Some("lt1"), &[], Some(c2)),
+        ],
+        _ => Vec::new(),
+    }
+}
+
+/// 一個版本：(id, 輔色名稱, 主色, 第二色)。
+type Variant = (&'static str, &'static str, &'static str, &'static str);
+
+/// 各系列與其版本。
+const FAMILIES: [(&str, [Variant; 7]); 7] = [
+    ("Light Style 1", [
+        ("{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}", "", "tx1", ""),
+        ("{3B4B98B0-60AC-42C2-AFA5-B58CD77FA1E5}", "Accent 1", "accent1", ""),
+        ("{0E3FDE45-AF77-4B5C-9715-49D594BDF05E}", "Accent 2", "accent2", ""),
+        ("{C083E6E3-FA7D-4D7B-A595-EF9225AFEA82}", "Accent 3", "accent3", ""),
+        ("{D27102A9-8310-4765-A935-A1911B00CA55}", "Accent 4", "accent4", ""),
+        ("{5FD0F851-EC5A-4D38-B0AD-8093EC10F338}", "Accent 5", "accent5", ""),
+        ("{68D230F3-CF80-4859-8CE7-A43EE81993B5}", "Accent 6", "accent6", ""),
+    ]),
+    ("Light Style 2", [
+        ("{7E9639D4-E3E2-4D34-9284-5A2195B3D0D7}", "", "tx1", ""),
+        ("{69012ECD-51FC-41F1-AA8D-1B2483CD663E}", "Accent 1", "accent1", ""),
+        ("{72833802-FEF1-4C79-8D5D-14CF1EAF98D9}", "Accent 2", "accent2", ""),
+        ("{F2DE63D5-997A-4646-A377-4702673A728D}", "Accent 3", "accent3", ""),
+        ("{17292A2E-F333-43FB-9621-5CBBE7FDCDCB}", "Accent 4", "accent4", ""),
+        ("{5A111915-BE36-4E01-A7E5-04B1672EAD32}", "Accent 5", "accent5", ""),
+        ("{912C8C85-51F0-491E-9774-3900AFEF0FD7}", "Accent 6", "accent6", ""),
+    ]),
+    ("Medium Style 1", [
+        ("{793D81CF-94F2-401A-BA57-92F5A7B2D0C5}", "", "dk1", ""),
+        ("{B301B821-A1FF-4177-AEE7-76D212191A09}", "Accent 1", "accent1", ""),
+        ("{9DCAF9ED-07DC-4A11-8D7F-57B35C25682E}", "Accent 2", "accent2", ""),
+        ("{1FECB4D8-DB02-4DC6-A0A2-4F2EBAE1DC90}", "Accent 3", "accent3", ""),
+        ("{1E171933-4619-4E11-9A3F-F7608DF75F80}", "Accent 4", "accent4", ""),
+        ("{FABFCF23-3B69-468F-B69F-88F6DE6A72F2}", "Accent 5", "accent5", ""),
+        ("{10A1B5D5-9B99-4C35-A422-299274C87663}", "Accent 6", "accent6", ""),
+    ]),
+    ("Medium Style 3", [
+        ("{8EC20E35-A176-4012-BC5E-935CFFF8708E}", "", "dk1", ""),
+        ("{6E25E649-3F16-4E02-A733-19D2CDBF48F0}", "Accent 1", "accent1", ""),
+        ("{85BE263C-DBD7-4A20-BB59-AAB30ACAA65A}", "Accent 2", "accent2", ""),
+        ("{EB344D84-9AFB-497E-A393-DC336BA19D2E}", "Accent 3", "accent3", ""),
+        ("{EB9631B5-78F2-41C9-869B-9F39066F8104}", "Accent 4", "accent4", ""),
+        ("{74C1A8A3-306A-4EB7-A6B1-4F7E0EB9C5D6}", "Accent 5", "accent5", ""),
+        ("{2A488322-F2BA-4B5B-9748-0D474271808F}", "Accent 6", "accent6", ""),
+    ]),
+    ("Medium Style 4", [
+        ("{D7AC3CCA-C797-4891-BE02-D94E43425B78}", "", "dk1", ""),
+        ("{69CF1AB2-1976-4502-BF36-3FF5EA218861}", "Accent 1", "accent1", ""),
+        ("{8A107856-5554-42FB-B03E-39F5DBC370BA}", "Accent 2", "accent2", ""),
+        ("{0505E3EF-67EA-436B-97B2-0124C06EBD24}", "Accent 3", "accent3", ""),
+        ("{C4B1156A-380E-4F78-BDF5-A606A8083BF9}", "Accent 4", "accent4", ""),
+        ("{22838BEF-8BB2-4498-84A7-C5851F593DF1}", "Accent 5", "accent5", ""),
+        ("{16D9F66E-5EB9-4882-86FB-DCBF35E3C3E4}", "Accent 6", "accent6", ""),
+    ]),
+    ("Dark Style 1", [
+        ("{E8034E78-7F5D-4C2E-B375-FC64B27BC917}", "", "dk1", ""),
+        ("{125E5076-3810-47DD-B79F-674D7AD40C01}", "Accent 1", "accent1", ""),
+        ("{37CE84F3-28C3-443E-9E96-99CF82512B78}", "Accent 2", "accent2", ""),
+        ("{D03447BB-5D67-496B-8E87-E561075AD55C}", "Accent 3", "accent3", ""),
+        ("{E929F9F4-4A8F-4326-A1B4-22849713DDAB}", "Accent 4", "accent4", ""),
+        ("{8FD4443E-F989-4FC4-A0C8-D5A2AF1F390B}", "Accent 5", "accent5", ""),
+        ("{AF606853-7671-496A-8E4F-DF71F8EC918B}", "Accent 6", "accent6", ""),
+    ]),
+    // 深色樣式 2 只有 4 種，輔色成對；用空 id 補滿陣列，產生時略過。
+    ("Dark Style 2", [
+        ("{5202B0CA-FC54-4496-8BCA-5EF66A818D29}", "", "dk1", "dk1"),
+        ("{0660B408-B3CF-4A94-85FC-2B1E0A45F4A2}", "Accent 1/Accent 2", "accent1", "accent2"),
+        ("{91EBBBCC-DAD2-459C-BE2E-F6DE35CF9A28}", "Accent 3/Accent 4", "accent3", "accent4"),
+        ("{46F890A9-2807-4EBB-B81D-B2AA78EC7F39}", "Accent 5/Accent 6", "accent5", "accent6"),
+        ("", "", "", ""),
+        ("", "", "", ""),
+        ("", "", "", ""),
+    ]),
+];
+
 /// Built-in styles offered in the gallery: (id, name, definition).
 /// Each family ("Light Style 3", "Medium Style 2") differs only in its theme color.
 /// Ids from Microsoft's list of built-in table styles.
@@ -108,6 +313,13 @@ pub(crate) fn builtin_styles() -> Vec<(&'static str, String, String)> {
                 .replace(template_name, name)
                 .replace(r#"val="accent1""#, &format!(r#"val="{color}""#));
             out.push((id, name.to_string(), xml));
+        }
+    }
+    for (family, variants) in &FAMILIES {
+        for &(id, accent, c, c2) in variants.iter().filter(|v| !v.0.is_empty()) {
+            let name = if accent.is_empty() { family.to_string() } else { format!("{family} - {accent}") };
+            let xml = format!(r#"<a:tblStyle styleId="{id}" styleName="{name}">{}</a:tblStyle>"#, family_parts(family, c, c2).concat());
+            out.push((id, name, xml));
         }
     }
     out
@@ -158,6 +370,10 @@ fn parse_style(n: Node, id: &str, ctx: &ColorCtx) -> TableStyle {
         last_row: part("lastRow"),
         first_col: part("firstCol"),
         last_col: part("lastCol"),
+        nw_cell: part("nwCell"),
+        ne_cell: part("neCell"),
+        sw_cell: part("swCell"),
+        se_cell: part("seCell"),
     }
 }
 
@@ -253,10 +469,33 @@ mod tests {
     }
 
     #[test]
+    fn every_builtin_style_parses() {
+        // 產生器組出的 XML 都要能解析，名稱與 id 一致
+        for (id, name, xml) in builtin_styles() {
+            let s = parse_style_xml(&xml, id, &ctx()).unwrap_or_else(|| panic!("{name} parses"));
+            assert_eq!(s.name, name);
+            assert!(s.whole != StylePart::default(), "{name} has a whole-table part");
+        }
+    }
+
+    #[test]
+    fn dark_style_2_pairs_its_accents() {
+        let s = table_style(None, "{0660B408-B3CF-4A94-85FC-2B1E0A45F4A2}", &ctx()).expect("Dark Style 2 - Accent 1/Accent 2");
+        assert_eq!(s.name, "Dark Style 2 - Accent 1/Accent 2");
+        let xml = builtin_styles().into_iter().find(|(i, _, _)| *i == "{91EBBBCC-DAD2-459C-BE2E-F6DE35CF9A28}").map(|(_, _, x)| x).unwrap();
+        assert!(xml.contains(r#"val="accent3""#) && xml.contains(r#"val="accent4""#) && !xml.contains(r#"val="accent1""#));
+    }
+
+    #[test]
     fn builtin_ids_are_powerpoints() {
         let ids: Vec<&str> = builtin_styles().into_iter().map(|(id, _, _)| id).collect();
         assert!(ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}"));
         assert!(!ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}"));
+        // 微軟清單裡的 74 種，除了佈景主題樣式 1、2 的 12 種輔色版都有
+        assert_eq!(ids.len(), 62);
+        for id in ["{9D7B26C5-4107-4FEC-AEDC-1716B250A1EF}", "{69CF1AB2-1976-4502-BF36-3FF5EA218861}", "{46F890A9-2807-4EBB-B81D-B2AA78EC7F39}"] {
+            assert!(ids.contains(&id), "{id}");
+        }
         let mut unique = ids.clone();
         unique.sort();
         unique.dedup();

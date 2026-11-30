@@ -208,7 +208,11 @@ pub(crate) fn style_xml(s: &TableStyle) -> String {
         ("lastCol", &s.last_col),
         ("firstCol", &s.first_col),
         ("lastRow", &s.last_row),
+        ("seCell", &s.se_cell),
+        ("swCell", &s.sw_cell),
         ("firstRow", &s.first_row),
+        ("neCell", &s.ne_cell),
+        ("nwCell", &s.nw_cell),
     ];
     let body: String = parts.iter().map(|(t, p)| style_part_xml(t, p)).collect();
     format!(r#"<a:tblStyle styleId="{}" styleName="{}">{body}</a:tblStyle>"#, esc(&s.id), esc(&s.name))
