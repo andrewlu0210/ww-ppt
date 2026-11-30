@@ -66,13 +66,28 @@ fn style_part(n: Option<Node>, ctx: &ColorCtx) -> StylePart {
     part
 }
 
+/// "Light Style 3 - Accent 1"：全部框線 1pt、標題列下緣 2pt、合計列上緣雙線，
+/// 帶狀列/欄填 20% 的輔色。框線粗細與顏色已和 PowerPoint 匯出的 PDF 比對過。
+const LIGHT_STYLE_3_XML: &str = r#"<a:tblStyle styleId="{BC89EF96-8CEA-46FF-86C4-4CE0E7609802}" styleName="Light Style 3 - Accent 1"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"><a:prstClr val="black"/></a:fontRef><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:left><a:right><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:right><a:top><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:top><a:bottom><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom><a:insideH><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:insideH><a:insideV><a:ln w="12700" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl><a:band1H><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1H><a:band1V><a:tcStyle><a:tcBdr/><a:fill><a:solidFill><a:schemeClr val="accent1"><a:alpha val="20000"/></a:schemeClr></a:solidFill></a:fill></a:tcStyle></a:band1V><a:lastCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:lastCol><a:firstCol><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr/></a:tcStyle></a:firstCol><a:lastRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:top><a:ln w="50800" cmpd="dbl"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:top></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:lastRow><a:firstRow><a:tcTxStyle b="on"/><a:tcStyle><a:tcBdr><a:bottom><a:ln w="25400" cmpd="sng"><a:solidFill><a:schemeClr val="accent1"/></a:solidFill></a:ln></a:bottom></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:firstRow></a:tblStyle>"#;
+
 /// Built-in styles offered in the gallery: (id, name, definition).
-/// The "Medium Style 2" family differs only in its theme color.
+/// Each family ("Light Style 3", "Medium Style 2") differs only in its theme color.
+/// Ids from Microsoft's list of built-in table styles.
 pub(crate) fn builtin_styles() -> Vec<(&'static str, String, String)> {
+    const LIGHT3: [(&str, &str, &str); 7] = [
+        ("{616DA210-FB5B-4158-B5E0-FEB733F419BA}", "Light Style 3", "tx1"),
+        ("{BC89EF96-8CEA-46FF-86C4-4CE0E7609802}", "Light Style 3 - Accent 1", "accent1"),
+        ("{5DA37D80-6434-44D0-A028-1B22A696006F}", "Light Style 3 - Accent 2", "accent2"),
+        ("{8799B23B-EC83-4686-B30A-512413B5E67A}", "Light Style 3 - Accent 3", "accent3"),
+        ("{ED083AE6-46FA-4A59-8FB0-9F97EB10719F}", "Light Style 3 - Accent 4", "accent4"),
+        ("{BDBED569-4797-4DF1-A0F4-6AAB3CD982D8}", "Light Style 3 - Accent 5", "accent5"),
+        ("{E8B1032C-EA38-4F05-BA0D-38AFFFC7BED3}", "Light Style 3 - Accent 6", "accent6"),
+    ];
     const MEDIUM2: [(&str, &str, &str); 7] = [
         ("{073A0DAA-6AF3-43AB-8588-CEC1D06C72B9}", "Medium Style 2", "dk1"),
         (MEDIUM_STYLE_2, "Medium Style 2 - Accent 1", "accent1"),
-        ("{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}", "Medium Style 2 - Accent 2", "accent2"),
+        // PowerPoint 只認 …AFE0；以前寫成 …AFE8，PowerPoint 會當成未知樣式。
+        ("{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}", "Medium Style 2 - Accent 2", "accent2"),
         ("{F5AB1C69-6EDB-4FF4-983F-18BD219EF322}", "Medium Style 2 - Accent 3", "accent3"),
         ("{00A15C55-8517-42AA-B614-E9B94910E393}", "Medium Style 2 - Accent 4", "accent4"),
         ("{7DF18680-E054-41AD-8BC1-D1AEF772440D}", "Medium Style 2 - Accent 5", "accent5"),
@@ -82,12 +97,18 @@ pub(crate) fn builtin_styles() -> Vec<(&'static str, String, String)> {
         ("{2D5ABB26-0587-4C30-8999-92F81FD0307C}", "No Style, No Grid".into(), r#"<a:tblStyle styleId="{2D5ABB26-0587-4C30-8999-92F81FD0307C}" styleName="No Style, No Grid"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln><a:noFill/></a:ln></a:left><a:right><a:ln><a:noFill/></a:ln></a:right><a:top><a:ln><a:noFill/></a:ln></a:top><a:bottom><a:ln><a:noFill/></a:ln></a:bottom><a:insideH><a:ln><a:noFill/></a:ln></a:insideH><a:insideV><a:ln><a:noFill/></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>"#.into()),
         ("{5940675A-B579-460E-94D1-54222C63F5DA}", "No Style, Table Grid".into(), r#"<a:tblStyle styleId="{5940675A-B579-460E-94D1-54222C63F5DA}" styleName="No Style, Table Grid"><a:wholeTbl><a:tcTxStyle><a:fontRef idx="minor"/><a:schemeClr val="tx1"/></a:tcTxStyle><a:tcStyle><a:tcBdr><a:left><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:left><a:right><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:right><a:top><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:top><a:bottom><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:bottom><a:insideH><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:insideH><a:insideV><a:ln w="12700"><a:solidFill><a:schemeClr val="tx1"/></a:solidFill></a:ln></a:insideV></a:tcBdr><a:fill><a:noFill/></a:fill></a:tcStyle></a:wholeTbl></a:tblStyle>"#.into()),
     ];
-    for (id, name, color) in MEDIUM2 {
-        let xml = MEDIUM_STYLE_2_XML
-            .replace(MEDIUM_STYLE_2, id)
-            .replace("Medium Style 2 - Accent 1", name)
-            .replace(r#"val="accent1""#, &format!(r#"val="{color}""#));
-        out.push((id, name.to_string(), xml));
+    let families = [
+        (LIGHT_STYLE_3_XML, "{BC89EF96-8CEA-46FF-86C4-4CE0E7609802}", "Light Style 3 - Accent 1", &LIGHT3),
+        (MEDIUM_STYLE_2_XML, MEDIUM_STYLE_2, "Medium Style 2 - Accent 1", &MEDIUM2),
+    ];
+    for (template, template_id, template_name, variants) in families {
+        for &(id, name, color) in variants {
+            let xml = template
+                .replace(template_id, id)
+                .replace(template_name, name)
+                .replace(r#"val="accent1""#, &format!(r#"val="{color}""#));
+            out.push((id, name.to_string(), xml));
+        }
     }
     out
 }
@@ -202,4 +223,43 @@ pub(crate) fn table(tbl: Node, master: &Master, style: Option<Arc<TableStyle>>, 
         table.rows[r].cells = cells;
     }
     table
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ppt_model::Color;
+
+    fn ctx() -> ColorCtx {
+        let theme = crate::style::Theme::parse(
+            r#"<a:theme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:themeElements><a:clrScheme name="t"><a:dk1><a:srgbClr val="000000"/></a:dk1><a:lt1><a:srgbClr val="FFFFFF"/></a:lt1><a:accent3><a:srgbClr val="196B24"/></a:accent3></a:clrScheme></a:themeElements></a:theme>"#,
+        );
+        ColorCtx { theme, clr_map: Default::default() }
+    }
+
+    #[test]
+    fn light_style_3_is_built_in() {
+        // 檔案只寫了樣式 id、沒有定義時，也要畫出 PowerPoint 內建的框線
+        let s = table_style(None, "{8799B23B-EC83-4686-B30A-512413B5E67A}", &ctx()).expect("Light Style 3 - Accent 3 is built in");
+        assert_eq!(s.name, "Light Style 3 - Accent 3");
+        let width = |b: Option<Border>| b.flatten().map(|l| (l.width, l.color));
+        let green = Color::rgb(0x19, 0x6B, 0x24);
+        for edge in [s.whole.left, s.whole.right, s.whole.top, s.whole.bottom, s.whole.inside_h, s.whole.inside_v] {
+            assert_eq!(width(edge), Some((12_700, green)));
+        }
+        assert_eq!(width(s.first_row.bottom), Some((25_400, green)));
+        assert_eq!(s.first_row.bold, Some(true));
+        assert!(matches!(s.band1_h.fill, Some(CellFill::Solid(c)) if c.a < 255), "bands are translucent");
+    }
+
+    #[test]
+    fn builtin_ids_are_powerpoints() {
+        let ids: Vec<&str> = builtin_styles().into_iter().map(|(id, _, _)| id).collect();
+        assert!(ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE0}"));
+        assert!(!ids.contains(&"{21E4AEA4-8DFA-4A89-87EB-49C32662AFE8}"));
+        let mut unique = ids.clone();
+        unique.sort();
+        unique.dedup();
+        assert_eq!(unique.len(), ids.len());
+    }
 }
