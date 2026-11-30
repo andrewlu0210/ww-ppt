@@ -60,7 +60,7 @@ cargo run -p ppt-vr --release -- --only test  # 只跑一份
 
 - **分數**：不一致像素佔整頁的百分比。容許 1px 位移和反鋸齒差異，所以剩下的差異主要來自字型不同，例如微軟雅黑被替換成蘋方。
 - **結果**：輸出到 `target/vr/<名稱>/`。`page-NN.png` 由左到右是基準、本程式渲染、差異（紅色）；`report.md` 是分數表。
-- **私人樣本**：`samples/vr/test.*` 是真實工作簡報，已列在 `.gitignore`，不要提交。
+- **私人樣本**：`samples/vr/` 裡的簡報是真實工作簡報，整個目錄已列在 `.gitignore`，不要提交（`baseline.json` 等早先已追蹤的檔案不受影響）。
 - **匯出 PDF 的比對**：`cargo run -p ppt-vr --release --example pdf -- samples/vr/test.pptx` 會把簡報匯出成 PDF，再和 PowerPoint 的 PDF 以及螢幕渲染逐頁比較。結果在 `target/vr-pdf/<名稱>/`，`page-NN.png` 由左到右是基準、匯出的 PDF、螢幕渲染。
 
 ## 功能（M4 進行中）
